@@ -188,6 +188,19 @@ public class DatabaseService : IDatabaseService
         _databaseContext.AppSettingsRepository.Save(appSettings);
     }
 
+    public SystemMessageSettingsData GetSystemMessageSettings()
+    {
+        var appSettings = _databaseContext.AppSettingsRepository.GetActiveAppSettings();
+        return new SystemMessageSettingsData(appSettings.Appearance.Overlay.HideSystemMessages);
+    }
+
+    public void UpdateSystemMessageSettings(SystemMessageSettingsData data)
+    {
+        var appSettings = _databaseContext.AppSettingsRepository.GetActiveAppSettings();
+        appSettings.Appearance.Overlay.HideSystemMessages = data.OverlayHideSystemMessages;
+        _databaseContext.AppSettingsRepository.Save(appSettings);
+    }
+
     public MentionSettingsData GetMentionSettings()
     {
         var appSettings = _databaseContext.AppSettingsRepository.GetActiveAppSettings();

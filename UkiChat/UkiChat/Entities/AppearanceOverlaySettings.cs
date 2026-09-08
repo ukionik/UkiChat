@@ -6,4 +6,5 @@ public class AppearanceOverlaySettings
     public string Theme { get; set; } = "default";
     public int MessageHideDelay { get; set; } = 0;
     public bool HideClippedMessages { get; set; } = false;
+    public bool HideSystemMessages { get; set; } = false;
 }

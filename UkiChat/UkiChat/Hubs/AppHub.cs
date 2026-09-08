@@ -274,6 +274,21 @@ public class AppHub : Hub
         });
     }
 
+    public Task<SystemMessageSettingsData> GetSystemMessageSettings()
+    {
+        return MeasureResult(nameof(GetSystemMessageSettings),
+            () => Task.FromResult(_databaseService.GetSystemMessageSettings()));
+    }
+
+    public Task BroadcastSystemMessageSettings(bool overlayHideSystemMessages)
+    {
+        return Measure(nameof(BroadcastSystemMessageSettings), async () =>
+        {
+            _databaseService.UpdateSystemMessageSettings(new SystemMessageSettingsData(overlayHideSystemMessages));
+            await Clients.All.SendAsync("OnSystemMessageSettingsChanged", overlayHideSystemMessages);
+        });
+    }
+
     public Task<MentionSettingsData> GetMentionSettings()
     {
         return MeasureResult(nameof(GetMentionSettings),

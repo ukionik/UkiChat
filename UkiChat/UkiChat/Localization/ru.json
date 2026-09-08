@@ -28,6 +28,7 @@
       "messageHideDelayNever": "Никогда",
       "messageHideDelaySec": "сек.",
       "hideClippedMessages": "Скрывать обрезанные сообщения",
+      "hideSystemMessages": "Скрывать системные сообщения",
       "preview": "Превью",
       "testMessages": "Проверить тестовыми сообщениями",
       "mainWindow": {

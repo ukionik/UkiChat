@@ -28,6 +28,7 @@
       "messageHideDelayNever": "Never",
       "messageHideDelaySec": "sec.",
       "hideClippedMessages": "Hide clipped messages",
+      "hideSystemMessages": "Hide system messages",
       "preview": "Preview",
       "testMessages": "Send test messages",
       "mainWindow": {

@@ -15,6 +15,7 @@ const { mainWindowScale, overlayScale } = useScaleSettings()
 const { mainWindowTheme, overlayTheme } = useThemeSettings()
 const { mainWindowMessageHideDelay, overlayMessageHideDelay } = useMessageHideSettings()
 const { overlayHideClippedMessages } = useClipSettings()
+const { overlayHideSystemMessages } = useSystemMessageSettings()
 const { mentionNicknames } = useMentionSettings()
 
 const appSettingsInfo = ref({ profileName: '', language: 'en' })
@@ -152,6 +153,13 @@ watch(overlayHideClippedMessages, (val) => {
   invokeUpdate('BroadcastClipSettings', val)
 })
 
+let systemMessageSettingsLoaded = false
+
+watch(overlayHideSystemMessages, (val) => {
+  if (!systemMessageSettingsLoaded) return
+  invokeUpdate('BroadcastSystemMessageSettings', val)
+})
+
 let mentionSettingsLoaded = false
 
 watch(mentionNicknames, (val) => {
@@ -167,6 +175,7 @@ async function loadState() {
   themeSettingsLoaded = false
   messageHideSettingsLoaded = false
   clipSettingsLoaded = false
+  systemMessageSettingsLoaded = false
   mentionSettingsLoaded = false
 
   try {
@@ -193,6 +202,9 @@ async function loadState() {
     const clipSettings = await invokeGet('GetClipSettings')
     overlayHideClippedMessages.value = clipSettings.overlayHideClippedMessages
 
+    const systemMessageSettings = await invokeGet('GetSystemMessageSettings')
+    overlayHideSystemMessages.value = systemMessageSettings.overlayHideSystemMessages
+
     const mentionSettings = await invokeGet('GetMentionSettings')
     mentionNicknames.value = mentionSettings.nicknames ?? []
 
@@ -201,6 +213,7 @@ async function loadState() {
     themeSettingsLoaded = true
     messageHideSettingsLoaded = true
     clipSettingsLoaded = true
+    systemMessageSettingsLoaded = true
     mentionSettingsLoaded = true
   } catch (err) {
     console.error('[settings.vue] loadState FAILED', err)

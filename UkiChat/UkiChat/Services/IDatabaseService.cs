@@ -11,6 +11,7 @@ public interface IDatabaseService
     ThemeSettingsData GetThemeSettings();
     MessageHideSettingsData GetMessageHideSettings();
     ClipSettingsData GetClipSettings();
+    SystemMessageSettingsData GetSystemMessageSettings();
     void UpdateTwitchSettings(TwitchSettingsData data);
     void UpdateTwitchUserTokens(string accessToken, string refreshToken, string userId, string login);
     void ClearTwitchUserAuth();
@@ -25,6 +26,7 @@ public interface IDatabaseService
     void UpdateThemeSettings(ThemeSettingsData data);
     void UpdateMessageHideSettings(MessageHideSettingsData data);
     void UpdateClipSettings(ClipSettingsData data);
+    void UpdateSystemMessageSettings(SystemMessageSettingsData data);
     MentionSettingsData GetMentionSettings();
     void UpdateMentionSettings(MentionSettingsData data);
 }

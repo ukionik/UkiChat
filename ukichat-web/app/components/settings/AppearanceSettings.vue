@@ -6,6 +6,7 @@ const { mainWindowScale, overlayScale } = useScaleSettings()
 const { mainWindowTheme, overlayTheme } = useThemeSettings()
 const { mainWindowMessageHideDelay, overlayMessageHideDelay } = useMessageHideSettings()
 const { overlayHideClippedMessages } = useClipSettings()
+const { overlayHideSystemMessages } = useSystemMessageSettings()
 
 function hideDelayLabel(val: number) {
   return val === 0
@@ -113,6 +114,12 @@ function runTest() {
             {{ t('settings.appearance.hideClippedMessages') }}
           </label>
           <USwitch v-model="overlayHideClippedMessages" />
+        </div>
+        <div class="flex items-center gap-3">
+          <label class="w-44 text-sm text-gray-400 shrink-0">
+            {{ t('settings.appearance.hideSystemMessages') }}
+          </label>
+          <USwitch v-model="overlayHideSystemMessages" />
         </div>
       </template>
       </div>

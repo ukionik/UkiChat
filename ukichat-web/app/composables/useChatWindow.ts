@@ -14,6 +14,7 @@ export function useChatWindow(target: ChatWindowTarget) {
     const { mainWindowTheme, overlayTheme } = useThemeSettings()
     const { mainWindowMessageHideDelay, overlayMessageHideDelay } = useMessageHideSettings()
     const { overlayHideClippedMessages } = useClipSettings()
+    const { overlayHideSystemMessages } = useSystemMessageSettings()
 
     const isOverlay = target === 'overlay'
     // Выбор значения из пары «основное окно / оверлей».
@@ -25,6 +26,8 @@ export function useChatWindow(target: ChatWindowTarget) {
     const messageHideDelay = pick(mainWindowMessageHideDelay, overlayMessageHideDelay)
     // Обрезка не поместившихся сообщений есть только у оверлея.
     const hideClipped = computed(() => isOverlay && overlayHideClippedMessages.value)
+    // Скрытие системных сообщений (подключение, отключение и т.п.) — тоже только у оверлея.
+    const hideSystem = computed(() => isOverlay && overlayHideSystemMessages.value)
 
     const appSettingsInfo = ref({
         profileName: '',
@@ -34,6 +37,14 @@ export function useChatWindow(target: ChatWindowTarget) {
     })
 
     const messages = ref<ChatMessage[]>([])
+
+    // Системные сообщения фильтруем на выводе, а не при получении: так переключатель
+    // сразу прячет и уже показанные сообщения (и возвращает их при выключении).
+    const visibleMessages = computed(() =>
+        hideSystem.value
+            ? messages.value.filter(m => m.messageType !== 'Notification')
+            : messages.value,
+    )
 
     // Переопределение темы через ?theme=<тема> для тестирования.
     // Если параметр не указан или тема неизвестна — используется тема из настроек.
@@ -67,6 +78,9 @@ export function useChatWindow(target: ChatWindowTarget) {
             if (isOverlay) {
                 const clipSettings = await invokeGet('GetClipSettings')
                 overlayHideClippedMessages.value = clipSettings.overlayHideClippedMessages
+
+                const systemMessageSettings = await invokeGet('GetSystemMessageSettings')
+                overlayHideSystemMessages.value = systemMessageSettings.overlayHideSystemMessages
             }
 
             console.log(`[chat-window:${target}] state loaded (+${(performance.now() - t0).toFixed(0)}ms)`)
@@ -91,6 +105,10 @@ export function useChatWindow(target: ChatWindowTarget) {
 
     on('OnClipSettingsChanged', (overlay: boolean) => {
         overlayHideClippedMessages.value = overlay
+    })
+
+    on('OnSystemMessageSettingsChanged', (overlay: boolean) => {
+        overlayHideSystemMessages.value = overlay
     })
 
     on('OnChatMessage', (message: ChatMessage) => {
@@ -119,7 +137,7 @@ export function useChatWindow(target: ChatWindowTarget) {
     void startSignalR()
 
     return {
-        messages,
+        messages: visibleMessages,
         appSettingsInfo,
         scale,
         scaleFactor,
