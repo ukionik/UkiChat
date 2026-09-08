@@ -36,16 +36,22 @@ public class TwitchChatService : ITwitchChatService
     private readonly ISignalRService _signalRService;
     private readonly ILocalizationService _localizationService;
     private readonly ITwitchApiService _twitchApiService;
+    private readonly ITwitchTokenService _twitchTokenService;
     private readonly ITwitchBadgesRepository _twitchBadgesRepository;
     private readonly ITwitchChannelPointsRewardsRepository _channelPointsRewardsRepository;
     private readonly ILogger<TwitchChatService> _logger;
 
-    // maxAttempts=1 намеренно ОТКЛЮЧАЕТ внутренний авто-реконнект TwitchLib.Communication:
+    // NoReconnectionPolicy отключает внутренний авто-реконнект TwitchLib.Communication:
     // при разрыве библиотека не создаёт второй клиент и второй listen-task. Это критично — иначе
     // старый listen-task, не дождавшийся отмены, начинает читать НОВЫЙ сокет параллельно с новым,
     // фреймы WebSocket делятся между двумя читателями → обрезанные UTF-8 (�) и склейка raw IRC
     // в текст сообщений. Вместо этого библиотека сразу сдаётся (OnDisconnected/OnConnectionError),
     // а мы переподключаемся сами, ПЕРЕСОЗДАВАЯ клиент целиком (см. ReconnectLoopAsync).
+    // ВНИМАНИЕ: здесь стояло new ReconnectionPolicy(5_000, 1) в расчёте на «интервал 5с, одна
+    // попытка». У этой перегрузки другой смысл — (minReconnectInterval, maxReconnectInterval),
+    // а попытки БЕСКОНЕЧНЫ. Из-за этого каждый заменённый клиент продолжал жить и переподключаться
+    // сам: на протухшем токене к тринадцатому поколению в Twitch ломились тринадцать
+    // зомби-клиентов сразу, каждый со своим отказом авторизации.
     private volatile TwitchClient _twitchClient;
 
     // Поколение текущего клиента. После пересоздания старое поколение становится неактуальным,
@@ -60,6 +66,19 @@ public class TwitchChatService : ITwitchChatService
 
     // Сериализует цикл реконнекта: одновременно выполняется не более одного пересоздания клиента.
     private readonly SemaphoreSlim _reconnectGate = new(1, 1);
+
+    // Twitch отверг логин (OnIncorrectLogin / NOTICE «Login authentication failed»). Пересоздание
+    // клиента с теми же учётными данными ничего не чинит — сначала обновляем токен.
+    private volatile bool _authFailed;
+
+    // Число попыток реконнекта подряд; обнуляется, когда мы реально зашли в канал. Пауза перед
+    // попыткой растёт от ReconnectInitialDelay до ReconnectMaxDelay: разрыв по вине сети чинится
+    // с первой попытки, а вот отказ авторизации раньше крутился по кругу каждые ~11 секунд,
+    // заваливая чат служебными строками и долбя Twitch неудачными логинами.
+    private int _reconnectAttempts;
+
+    private static readonly TimeSpan ReconnectInitialDelay = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan ReconnectMaxDelay = TimeSpan.FromSeconds(60);
 
     private string _broadcasterId = "";
     private string _channelName = "";
@@ -105,6 +124,7 @@ public class TwitchChatService : ITwitchChatService
         , IBttvApiService bttvApiService
         , IBttvEmotesRepository bttvEmotesRepository
         , ITwitchApiService twitchApiService
+        , ITwitchTokenService twitchTokenService
         , ILogger<TwitchChatService> logger
     )
     {
@@ -120,6 +140,7 @@ public class TwitchChatService : ITwitchChatService
         _bttvApiService = bttvApiService;
         _bttvEmotesRepository = bttvEmotesRepository;
         _twitchApiService = twitchApiService;
+        _twitchTokenService = twitchTokenService;
         _logger = logger;
 
         _twitchClient = BuildClient();
@@ -133,7 +154,7 @@ public class TwitchChatService : ITwitchChatService
         // Транспорт обёрнут нормализатором: он чинит индексы эмоутов в сырой IRC-строке до разбора,
         // иначе сообщение с комбинирующим символом роняет парсер и молча убивает клиент.
         var client = new TwitchClient(
-            new EmoteIndexNormalizingClient(new WebSocketClient(new ClientOptions(new ReconnectionPolicy(5_000, 1)))));
+            new EmoteIndexNormalizingClient(new WebSocketClient(new ClientOptions(new NoReconnectionPolicy()))));
         WireClientEvents(client, generation);
         return client;
     }
@@ -165,6 +186,10 @@ public class TwitchChatService : ITwitchChatService
         {
             StartupDiagnostics.Log("twitch-chat", $"OnJoinedChannel: {e.Channel}");
             _logger.LogInformation("Присоединились к каналу: {Channel}", e.Channel);
+            // Вход в канал возможен только после успешной авторизации — значит, соединение
+            // действительно поднялось: сбрасываем накопленную паузу реконнекта.
+            Interlocked.Exchange(ref _reconnectAttempts, 0);
+            _authFailed = false;
             await SendChatMessageNotification(string.Format(_localizationService.GetString("twitch.connectedToChannel"),
                 e.Channel));
         };
@@ -193,9 +218,19 @@ public class TwitchChatService : ITwitchChatService
             if (generation != _clientGeneration) return;
             StartupDiagnostics.Log("twitch-chat", "OnDisconnected");
             _logger.LogWarning("Отключено от канала: {Channel}", _channelName);
-            await SendChatMessageNotification(
-                string.Format(_localizationService.GetString("twitch.disconnectedFromChannel"), _channelName));
+            await NotifyDisconnectedOnceAsync();
             TriggerReconnect(generation);
+        };
+
+        // Twitch ответил «Login authentication failed»: токен протух или отозван. Помечаем это,
+        // чтобы цикл реконнекта сначала обновил токен, а не бился в закрытую дверь тем же самым.
+        client.OnIncorrectLogin += (_, e) =>
+        {
+            if (generation != _clientGeneration) return Task.CompletedTask;
+            StartupDiagnostics.LogError("twitch-chat", $"OnIncorrectLogin: {e.Exception?.Message}");
+            _logger.LogError("Twitch отверг логин — токен протух или отозван");
+            _authFailed = true;
+            return Task.CompletedTask;
         };
 
         client.OnConnectionError += async (_, e) =>
@@ -203,8 +238,7 @@ public class TwitchChatService : ITwitchChatService
             if (generation != _clientGeneration) return;
             StartupDiagnostics.LogError("twitch-chat", $"OnConnectionError: {e.Error?.Message}");
             _logger.LogError("Ошибка подключения: {Error}", e.Error?.Message);
-            await SendChatMessageNotification(
-                string.Format(_localizationService.GetString("twitch.disconnectedFromChannel"), _channelName));
+            await NotifyDisconnectedOnceAsync();
             TriggerReconnect(generation);
         };
 
@@ -389,17 +423,38 @@ public class TwitchChatService : ITwitchChatService
             while (!_intentionalDisconnect && !string.IsNullOrEmpty(_channelName))
             {
                 var channel = _channelName;
+
+                var attempt = Interlocked.Increment(ref _reconnectAttempts);
+                if (attempt > 1)
+                {
+                    var delay = ReconnectDelayFor(attempt);
+                    _logger.LogInformation("Реконнект к {Channel}: попытка {Attempt} через {Delay:F0}с",
+                        channel, attempt, delay.TotalSeconds);
+                    await Task.Delay(delay);
+                    if (_intentionalDisconnect || string.IsNullOrEmpty(_channelName)) return;
+                    channel = _channelName;
+                }
+
+                // Разрыв мог случиться именно из-за истёкшего токена. IRC проверяет токен только
+                // при логине, поэтому уже установленное соединение спокойно переживает истечение,
+                // а вот переподключиться по такому токену уже нельзя — и цикл, ничего не
+                // обновляя, крутился до конца сессии.
+                if (!await EnsureChatTokenAsync())
+                    return;
+
                 try
                 {
                     _logger.LogInformation("Реконнект: пересоздаём TwitchClient и переподключаемся к {Channel}", channel);
                     await RebuildClientAndConnectAsync(channel);
-                    _logger.LogInformation("Реконнект к {Channel} успешен", channel);
+                    // Соединение поднято, но авторизацию Twitch проверяет уже после: если логин
+                    // отвергнут, придёт OnIncorrectLogin и следом разрыв, который заведёт цикл
+                    // заново — с обновлением токена и следующей, более длинной паузой.
+                    _logger.LogInformation("Реконнект к {Channel}: соединение установлено", channel);
                     return;
                 }
                 catch (Exception ex)
                 {
-                    _logger.LogError(ex, "Реконнект к {Channel} не удался, повтор через 5с", channel);
-                    await Task.Delay(5_000);
+                    _logger.LogError(ex, "Реконнект к {Channel} не удался", channel);
                 }
             }
         }
@@ -407,6 +462,71 @@ public class TwitchChatService : ITwitchChatService
         {
             _reconnectGate.Release();
         }
+    }
+
+    // Пауза перед попыткой: 5, 10, 20, 40 и далее до потолка в минуту.
+    private static TimeSpan ReconnectDelayFor(int attempt)
+    {
+        var steps = Math.Min(Math.Max(attempt - 2, 0), 8);
+        var ticks = ReconnectInitialDelay.Ticks * (1L << steps);
+        return ticks >= ReconnectMaxDelay.Ticks ? ReconnectMaxDelay : TimeSpan.FromTicks(ticks);
+    }
+
+    /// <summary>
+    ///     Готовит учётные данные к попытке подключения: обновляет токен, если он истекает или
+    ///     Twitch уже отверг логин. Возвращает false, если подключаться больше нечем и цикл
+    ///     реконнекта нужно остановить.
+    /// </summary>
+    private async Task<bool> EnsureChatTokenAsync()
+    {
+        // Логин отвергнут — проверять токен через /validate незачем, сразу меняем его на новый.
+        var rejected = _authFailed;
+        _authFailed = false;
+
+        try
+        {
+            if (rejected)
+                await _twitchTokenService.RefreshAsync();
+            else
+                await _twitchTokenService.EnsureValidAsync();
+        }
+        catch (Exception ex)
+        {
+            // Обновление не должно ронять реконнект: без токена подключение просто не удастся,
+            // и мы зайдём на следующий круг с большей паузой.
+            _logger.LogWarning(ex, "Реконнект: обновить токен Twitch не удалось");
+        }
+
+        var settings = _databaseContext.TwitchSettingsRepository.GetActiveSettings();
+        var username = settings.UserLogin ?? "";
+        var accessToken = settings.UserAccessToken ?? "";
+
+        if (string.IsNullOrEmpty(username) || string.IsNullOrEmpty(accessToken))
+        {
+            // Авторизация снята (refresh-токен отозван) — сама она не вернётся. Останавливаем
+            // цикл: чат поднимется из ReapplyCredentialsAsync, когда пользователь войдёт заново.
+            _logger.LogError("Реконнект остановлен: рабочего токена Twitch нет, нужна повторная авторизация");
+            StartupDiagnostics.LogError("twitch-chat", "Реконнект остановлен — требуется повторная авторизация");
+            _intentionalDisconnect = true;
+            await SendChatMessageNotification(_localizationService.GetString("twitch.authRequired"));
+            return false;
+        }
+
+        _chatUsername = username;
+        _chatAccessToken = accessToken;
+        return true;
+    }
+
+    /// <summary>
+    ///     Сообщает в чат о разрыве только один раз за обрыв связи. Иначе каждая попытка
+    ///     реконнекта добавляла в чат пару служебных строк, и при отказе авторизации чат
+    ///     превращался в бесконечную ленту «отключился / подключился».
+    /// </summary>
+    private async Task NotifyDisconnectedOnceAsync()
+    {
+        if (Volatile.Read(ref _reconnectAttempts) != 0) return;
+        await SendChatMessageNotification(
+            string.Format(_localizationService.GetString("twitch.disconnectedFromChannel"), _channelName));
     }
 
     private async Task RebuildClientAndConnectAsync(string channel)
@@ -504,6 +624,9 @@ public class TwitchChatService : ITwitchChatService
         {
             _channelName = connectionParams.NewChannel;
             _intentionalDisconnect = false;
+            // Подключение по команде — начинаем счёт попыток заново, без накопленной паузы.
+            Interlocked.Exchange(ref _reconnectAttempts, 0);
+            _authFailed = false;
         }
 
         try
@@ -599,6 +722,9 @@ public class TwitchChatService : ITwitchChatService
         }
 
         _intentionalDisconnect = false;
+        // Учётные данные сменились — прошлые неудачи ни о чём не говорят, паузу обнуляем.
+        Interlocked.Exchange(ref _reconnectAttempts, 0);
+        _authFailed = false;
         _logger.LogInformation("ReapplyCredentialsAsync: переподключаем чат под {Login}", username);
         try
         {

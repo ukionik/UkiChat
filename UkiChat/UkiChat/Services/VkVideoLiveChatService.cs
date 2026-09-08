@@ -60,6 +60,25 @@ public class VkVideoLiveChatService : IVkVideoLiveChatService
                 return;
             }
 
+            // Обычным сообщением чата считаем ТОЛЬКО тип "message". VK рассылает в тот же канал
+            // служебные события и дубли сообщений в новых форматах (message_v8 — та же реплика,
+            // но с другой структурой: автор и текст лежат в data.chatMessageSend.message).
+            // В нашу модель такой дубль не ложится, автор выходил пустым, и следом за каждым
+            // сообщением в чат падал призрак «Unknown» с пустым текстом. Всё незнакомое молча
+            // пропускаем — новый формат VK не должен приводить к мусору в чате.
+            if (e.Message.Type != "message")
+            {
+                Console.WriteLine($"[VkVideoLive] Ignored message type: {e.Message.Type}");
+                return;
+            }
+
+            // Страховка: сообщение без автора отрисовать нечем — раньше оно и давало «Unknown».
+            if (e.Message.Data?.Author == null)
+            {
+                Console.WriteLine("[VkVideoLive] Ignored message without author");
+                return;
+            }
+
             Console.WriteLine($"[VkVideoLive] Message received from: {e.Message.Data?.Author?.DisplayName}");
             var mentionNicks = _databaseContext.AppSettingsRepository.GetActiveAppSettings().MentionNicknames;
             await signalRService.SendChatMessageAsync(

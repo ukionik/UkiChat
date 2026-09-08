@@ -17,6 +17,7 @@ public class AppInitializationService(
     IDatabaseService databaseService,
     ITwitchChatService twitchChatService,
     ITwitchApiService twitchApiService,
+    ITwitchTokenService twitchTokenService,
     ITwitchEventSubService twitchEventSubService,
     IVkVideoLiveChatService vkVideoLiveChatService,
     IVkVideoLiveApiService vkVideoLiveApiService,
@@ -209,7 +210,7 @@ public class AppInitializationService(
         // Клиент поднимаем ПЕРВЫМ делом, ещё до разбора токена. Проверка (validate), обновление
         // (refresh) и обмен кода на токены идут через этот же TwitchApiService и падают на
         // EnsureInitialized, если объект не создан. Раньше порядок был обратный, и на старте с
-        // сохранённой авторизацией RefreshTwitchUserTokenAsync падал первой же строкой: до
+        // сохранённой авторизацией обновление токена падало первой же строкой: до
         // InitializeAsync дело не доходило никогда, повторы натыкались на то же самое, а чат
         // уезжал в IRC с протухшим токеном и не поднимался до повторного входа руками.
         // Инициализируем ВСЕГДА, даже с пустым токеном: без API не получить и первый токен.
@@ -218,9 +219,14 @@ public class AppInitializationService(
         // Отдельного токена приложения (client_credentials) больше нет: Helix ходит токеном
         // авторизованного пользователя — он принимается всеми вызовами, которые нам нужны
         // (бейджи, users, streams, награды, EventSub).
-        await RefreshTwitchUserTokenAsync(twitchSettings);
+        await twitchTokenService.EnsureValidAsync();
 
-        // Перечитываем: RefreshTwitchUserTokenAsync пишет новые токены в БД (или снимает
+        // Токен живёт около 4 часов — меньше, чем длится эфир. Без фоновой проверки он протухал
+        // прямо посреди стрима: Helix отвечал 401 (пропадал счётчик зрителей), а IRC при первом
+        // же разрыве не мог залогиниться и уходил в бесконечный цикл переподключений.
+        twitchTokenService.StartAutoRefresh();
+
+        // Перечитываем: TwitchTokenService пишет новые токены в БД (или снимает
         // авторизацию), а объект twitchSettings остался с теми, что были прочитаны до обновления.
         var userAccessToken = databaseContext.TwitchSettingsRepository.GetActiveSettings().UserAccessToken ?? "";
         if (string.IsNullOrEmpty(userAccessToken))
@@ -230,60 +236,6 @@ public class AppInitializationService(
         // Токен изменился — пересоздаём клиент с ним, иначе Helix продолжил бы ходить старым.
         if (userAccessToken != (twitchSettings.UserAccessToken ?? ""))
             await twitchApiService.InitializeAsync(twitchSettings.ApiClientId, userAccessToken);
-    }
-
-    private async Task RefreshTwitchUserTokenAsync(TwitchSettings twitchSettings)
-    {
-        if (string.IsNullOrEmpty(twitchSettings.UserAccessToken) ||
-            string.IsNullOrEmpty(twitchSettings.UserRefreshToken) ||
-            string.IsNullOrEmpty(twitchSettings.ApiClientId) ||
-            string.IsNullOrEmpty(twitchSettings.ApiClientSecret))
-            return;
-
-        // Токен ещё валиден — ничего не делаем
-        var tokenInfo = await twitchApiService.GetTokenInfoAsync(twitchSettings.UserAccessToken);
-        if (tokenInfo != null)
-        {
-            // Токен может быть валиден и при этом негоден: выдан до того, как приложению
-            // понадобился chat:read. Twitch недостающий scope при refresh не доклеивает —
-            // спасает только повторная авторизация, поэтому сбрасываем и просим войти заново.
-            if (!TwitchAuthService.HasRequiredScopes(tokenInfo.Scopes))
-            {
-                StartupDiagnostics.Log("app-init",
-                    "[Twitch] Сохранённому токену не хватает scope — требуется повторная авторизация");
-                databaseService.ClearTwitchUserAuth();
-                return;
-            }
-
-            StartupDiagnostics.Log("app-init", "[Twitch] User access token is valid");
-            return;
-        }
-
-        try
-        {
-            var refreshed = await twitchApiService.RefreshTokenAsync(
-                twitchSettings.UserRefreshToken, twitchSettings.ApiClientId, twitchSettings.ApiClientSecret);
-
-            // Refresh возвращает тот же набор scope, что был выдан изначально — проверяем и его,
-            // иначе негодный токен просто продлится и чат снова не поднимется.
-            if (!TwitchAuthService.HasRequiredScopes(refreshed.Scopes))
-            {
-                StartupDiagnostics.Log("app-init",
-                    "[Twitch] Обновлённому токену не хватает scope — требуется повторная авторизация");
-                databaseService.ClearTwitchUserAuth();
-                return;
-            }
-
-            databaseService.UpdateTwitchUserTokens(
-                refreshed.AccessToken, refreshed.RefreshToken,
-                twitchSettings.UserId ?? "", twitchSettings.UserLogin ?? "");
-            StartupDiagnostics.Log("app-init", "[Twitch] User access token refreshed");
-        }
-        catch (Exception ex)
-        {
-            StartupDiagnostics.LogError("app-init", "[Twitch] User token refresh failed, clearing auth", ex);
-            databaseService.ClearTwitchUserAuth();
-        }
     }
 
     private async Task LoadVkVideoLiveDataAsync()
