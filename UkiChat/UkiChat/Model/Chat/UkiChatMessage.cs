@@ -352,31 +352,46 @@ public record UkiChatMessage(ChatPlatform Platform
             return parts;
         }
 
+        // VK Video Live не всегда добавляет пробел вокруг блоков mention (при обращении по клику,
+        // с мобильного или в системных сообщениях: [mention, text("привет")] без ведущего пробела),
+        // а также разделяет абзацы маркерами BLOCK_END. Следим за границами, чтобы слова не склеивались.
+        var lastPartWasMention = false;
+        var pendingBlockBreak = false;
+
         foreach (var item in content)
         {
-            // Пропускаем BLOCK_END маркеры
+            // BLOCK_END — маркер конца абзаца; сам по себе ничего не выводит,
+            // но если за ним следует ещё контент, разделим абзацы пробелом.
             if (item.Modificator == "BLOCK_END")
+            {
+                if (parts.Count > 0)
+                    pendingBlockBreak = true;
                 continue;
+            }
+
+            UkiChatMessagePart? newPart = null;
+            var isMention = false;
 
             if (item.Type == "text" && !string.IsNullOrEmpty(item.Content))
             {
                 // Контент в формате ["текст","стиль",[]]
+                string? text;
                 try
                 {
                     using var doc = JsonDocument.Parse(item.Content);
-                    if (doc.RootElement.ValueKind == JsonValueKind.Array && doc.RootElement.GetArrayLength() > 0)
-                    {
-                        var text = doc.RootElement[0].GetString();
-                        if (!string.IsNullOrEmpty(text))
-                        {
-                            parts.Add(new UkiChatMessagePart(UkiChatMessagePartType.Text, text));
-                        }
-                    }
+                    text = doc.RootElement.ValueKind == JsonValueKind.Array && doc.RootElement.GetArrayLength() > 0
+                        ? doc.RootElement[0].GetString()
+                        : null;
                 }
                 catch
                 {
                     // Если не JSON, добавляем как есть
-                    parts.Add(new UkiChatMessagePart(UkiChatMessagePartType.Text, item.Content));
+                    text = item.Content;
+                }
+
+                if (!string.IsNullOrEmpty(text))
+                {
+                    newPart = new UkiChatMessagePart(UkiChatMessagePartType.Text, text);
                 }
             }
             else if (item.Type == "smile")
@@ -385,25 +400,93 @@ public record UkiChatMessage(ChatPlatform Platform
                 var emoteUrl = item.MediumUrl ?? item.SmallUrl ?? item.LargeUrl;
                 if (!string.IsNullOrEmpty(emoteUrl))
                 {
-                    parts.Add(new UkiChatMessagePart(UkiChatMessagePartType.Emote, emoteUrl));
+                    newPart = new UkiChatMessagePart(UkiChatMessagePartType.Emote, emoteUrl);
                 }
             }
             else if (item.Type == "mention")
             {
                 // Упоминание пользователя - отображаем как текст с @
-                var mentionName = item.DisplayName ?? item.Nick ?? item.Name ?? "";
+                var mentionName = FirstNonEmpty(item.DisplayName, item.Nick, item.Name);
                 if (!string.IsNullOrEmpty(mentionName))
                 {
-                    parts.Add(new UkiChatMessagePart(UkiChatMessagePartType.Text, $"@{mentionName}"));
+                    newPart = new UkiChatMessagePart(UkiChatMessagePartType.Text, $"@{mentionName}");
+                    isMention = true;
                 }
             }
             else if (item.Type == "link" && !string.IsNullOrEmpty(item.Url))
             {
-                parts.Add(new UkiChatMessagePart(UkiChatMessagePartType.Link, item.Url));
+                newPart = new UkiChatMessagePart(UkiChatMessagePartType.Link, item.Url);
             }
+
+            if (newPart == null)
+                continue;
+
+            if (parts.Count > 0 && NeedsVkSeparatorSpace(parts[^1], lastPartWasMention, newPart, isMention, pendingBlockBreak))
+            {
+                parts.Add(new UkiChatMessagePart(UkiChatMessagePartType.Text, " "));
+            }
+
+            parts.Add(newPart);
+            lastPartWasMention = isMention;
+            pendingBlockBreak = false;
         }
 
         return parts;
+    }
+
+    private static bool NeedsVkSeparatorSpace(
+        UkiChatMessagePart previous,
+        bool previousWasMention,
+        UkiChatMessagePart next,
+        bool nextIsMention,
+        bool afterBlockBreak)
+    {
+        var prevEndsWithSpace = previous.Type == UkiChatMessagePartType.Text
+                                && previous.Content.Length > 0
+                                && char.IsWhiteSpace(previous.Content[^1]);
+        var nextStartsWithSpace = next.Type == UkiChatMessagePartType.Text
+                                  && next.Content.Length > 0
+                                  && char.IsWhiteSpace(next.Content[0]);
+
+        if (prevEndsWithSpace || nextStartsWithSpace)
+            return false;
+
+        if (afterBlockBreak)
+            return true;
+
+        // После mention нужен пробел, если дальше не идёт примыкающая пунктуация (@User, привет).
+        if (previousWasMention)
+        {
+            return nextIsMention
+                   || next.Type != UkiChatMessagePartType.Text
+                   || !IsAttachingClosingPunctuation(next.Content[0]);
+        }
+
+        // Перед mention нужен пробел, если до него не стоит открывающая скобка/кавычка ((@User)).
+        if (nextIsMention)
+        {
+            return previous.Type != UkiChatMessagePartType.Text
+                   || !IsAttachingOpeningPunctuation(previous.Content[^1]);
+        }
+
+        return false;
+    }
+
+    private static bool IsAttachingClosingPunctuation(char c) =>
+        c is ',' or '.' or ':' or ';' or '!' or '?' or ')' or ']' or '}' or '…' or '»';
+
+    private static bool IsAttachingOpeningPunctuation(char c) =>
+        c is '(' or '[' or '{' or '«' or '"' or '\'';
+
+    private static string FirstNonEmpty(params string?[] values)
+    {
+        foreach (var value in values)
+        {
+            if (!string.IsNullOrEmpty(value))
+                return value;
+        }
+
+        return "";
     }
 
     private static List<UkiChatMessagePart> ParseMessageParts(string message, EmoteSet emoteSet, Dictionary<string, string>? thirdPartyEmotes = null)
