@@ -266,7 +266,7 @@ public class TwitchEventSubService : ITwitchEventSubService
 
         await _signalRService.SendChatMessageAsync(
             UkiChatMessage.FromTwitchChannelPointsRedemption(
-                redemption.UserName, redemption.Reward.Title, redemption.Reward.Cost));
+                redemption.UserName, redemption.Reward.Title, redemption.Reward.Cost, redemption.UserLogin));
     }
 
     private async Task OnChatNotification(object? sender, ChannelChatNotificationArgs e)

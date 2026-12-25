@@ -126,8 +126,12 @@ export function useChatWindow(target: ChatWindowTarget) {
     })
 
     on('OnUserMessagesDeleted', (username: string) => {
+        const target = username.toLowerCase()
         messages.value
-            .filter(m => m.displayName.toLowerCase() === username.toLowerCase() && m.messageType !== 'Deleted')
+            .filter(m =>
+                m.messageType !== 'Deleted'
+                && (m.username?.toLowerCase() === target || m.displayName.toLowerCase() === target),
+            )
             .forEach(m => m.messageType = 'Deleted')
     })
 

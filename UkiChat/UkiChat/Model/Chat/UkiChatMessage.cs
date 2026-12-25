@@ -25,22 +25,55 @@ public record UkiChatMessage(ChatPlatform Platform
     , string? DonationAmount = null
     , int? Bits = null
     , int? WatchStreakCount = null
-    , int? WatchStreakReward = null)
+    , int? WatchStreakReward = null
+    , string? Username = null)
 {
+    /// <summary>
+    /// Форматирует ник пользователя Twitch: если display-name отличается от латинского логина
+    /// не только регистром (например, японский, корейский или китайский ник), добавляет логин
+    /// в скобках, как на самом Twitch: «関優太 (stylishnoob4)».
+    /// </summary>
+    public static string FormatTwitchDisplayName(string? displayName, string? login)
+    {
+        var cleanDisplayName = IrcTagUtil.Unescape(displayName ?? "").Trim();
+        var cleanLogin = (login ?? "").Trim().ToLowerInvariant();
+
+        if (string.IsNullOrEmpty(cleanDisplayName))
+            return cleanLogin;
+
+        if (string.IsNullOrEmpty(cleanLogin))
+            return cleanDisplayName;
+
+        if (string.Equals(cleanDisplayName, cleanLogin, StringComparison.OrdinalIgnoreCase))
+            return cleanDisplayName;
+
+        return $"{cleanDisplayName} ({cleanLogin})";
+    }
+
+    private static string? NormalizeLogin(string? login)
+    {
+        var trimmed = (login ?? "").Trim().ToLowerInvariant();
+        return string.IsNullOrEmpty(trimmed) ? null : trimmed;
+    }
+
     public static UkiChatMessage FromTwitchMessage(ChatMessage twitchMessage, List<string> badgeUrls, Dictionary<string, string>? thirdPartyEmotes = null, string? rewardTitle = null, int? rewardCost = null)
     {
         var messageParts = ParseMessageParts(twitchMessage.Message, twitchMessage.EmoteSet, thirdPartyEmotes);
-        var displayNameColor = ColorUtil.GetDisplayNameColor(twitchMessage.DisplayName, twitchMessage.HexColor);
+        var displayName = FormatTwitchDisplayName(twitchMessage.DisplayName, twitchMessage.Username);
+        var displayNameColor = ColorUtil.GetDisplayNameColor(displayName, twitchMessage.HexColor);
 
         UkiChatReplyInfo? replyTo = null;
         var messageType = UkiChatMessageType.Normal;
 
         if (twitchMessage.ChatReply != null)
         {
-            var parentColor = ColorUtil.GetDisplayNameColor(twitchMessage.ChatReply.ParentDisplayName, "");
+            var parentDisplayName = FormatTwitchDisplayName(
+                twitchMessage.ChatReply.ParentDisplayName,
+                twitchMessage.ChatReply.ParentUserLogin);
+            var parentColor = ColorUtil.GetDisplayNameColor(parentDisplayName, "");
             var parentMsgBody = IrcTagUtil.Unescape(twitchMessage.ChatReply.ParentMsgBody);
             replyTo = new UkiChatReplyInfo(
-                twitchMessage.ChatReply.ParentDisplayName,
+                parentDisplayName,
                 parentColor,
                 [new UkiChatMessagePart(UkiChatMessagePartType.Text, parentMsgBody)]
             );
@@ -57,30 +90,45 @@ public record UkiChatMessage(ChatPlatform Platform
         }
 
         var bits = twitchMessage.Bits > 0 ? twitchMessage.Bits : (int?)null;
-        return new UkiChatMessage(ChatPlatform.Twitch, badgeUrls, twitchMessage.DisplayName, displayNameColor, messageParts, replyTo, messageType, twitchMessage.Id, rewardTitle, rewardCost, Bits: bits);
+        return new UkiChatMessage(
+            ChatPlatform.Twitch,
+            badgeUrls,
+            displayName,
+            displayNameColor,
+            messageParts,
+            replyTo,
+            messageType,
+            twitchMessage.Id,
+            rewardTitle,
+            rewardCost,
+            Bits: bits,
+            Username: NormalizeLogin(twitchMessage.Username));
     }
 
     /// <summary>
     /// Событие канала, приходящее через IRC USERNOTICE (подписка, ресаб, подарок, рейд).
     /// Текст уже локализован вызывающей стороной. Имя показывается с цветом отправителя.
     /// </summary>
-    public static UkiChatMessage FromTwitchEvent(string displayName, string hexColor, string text, UkiChatMessageType messageType)
+    public static UkiChatMessage FromTwitchEvent(string displayName, string hexColor, string text, UkiChatMessageType messageType, string? login = null)
     {
-        var displayNameColor = ColorUtil.GetDisplayNameColor(displayName, hexColor);
-        return new UkiChatMessage(ChatPlatform.Twitch, [], displayName, displayNameColor,
+        var formattedDisplayName = FormatTwitchDisplayName(displayName, login);
+        var displayNameColor = ColorUtil.GetDisplayNameColor(formattedDisplayName, hexColor);
+        return new UkiChatMessage(ChatPlatform.Twitch, [], formattedDisplayName, displayNameColor,
             [new UkiChatMessagePart(UkiChatMessagePartType.Text, text)],
-            MessageType: messageType, Id: Guid.NewGuid().ToString());
+            MessageType: messageType, Id: Guid.NewGuid().ToString(), Username: NormalizeLogin(login));
     }
 
     /// <summary>
     /// Активация награды без текста (приходит через EventSub, не через IRC).
     /// </summary>
-    public static UkiChatMessage FromTwitchChannelPointsRedemption(string displayName, string rewardTitle, int rewardCost)
+    public static UkiChatMessage FromTwitchChannelPointsRedemption(string displayName, string rewardTitle, int rewardCost, string? login = null)
     {
+        var formattedDisplayName = FormatTwitchDisplayName(displayName, login);
         // Цвет ника недоступен в событиях EventSub — используем белый.
-        return new UkiChatMessage(ChatPlatform.Twitch, [], displayName, "#FFFFFF",
+        return new UkiChatMessage(ChatPlatform.Twitch, [], formattedDisplayName, "#FFFFFF",
             [], MessageType: UkiChatMessageType.ChannelPointsRedemption,
-            Id: Guid.NewGuid().ToString(), RewardTitle: rewardTitle, RewardCost: rewardCost);
+            Id: Guid.NewGuid().ToString(), RewardTitle: rewardTitle, RewardCost: rewardCost,
+            Username: NormalizeLogin(login));
     }
 
     public static UkiChatMessage FromTwitchMessageNotification(string message)
@@ -98,9 +146,7 @@ public record UkiChatMessage(ChatPlatform Platform
         List<string> badgeUrls,
         Dictionary<string, string>? thirdPartyEmotes = null)
     {
-        var displayName = !string.IsNullOrEmpty(notification.ChatterUserName)
-            ? notification.ChatterUserName
-            : notification.ChatterUserLogin ?? "";
+        var displayName = FormatTwitchDisplayName(notification.ChatterUserName, notification.ChatterUserLogin);
         var displayNameColor = ColorUtil.GetDisplayNameColor(displayName, notification.Color ?? "");
         var messageParts = ParseEventSubMessageParts(notification.Message, thirdPartyEmotes);
         var id = !string.IsNullOrEmpty(notification.MessageId)
@@ -120,7 +166,8 @@ public record UkiChatMessage(ChatPlatform Platform
             MessageType: UkiChatMessageType.WatchStreak,
             Id: id,
             WatchStreakCount: streakCount,
-            WatchStreakReward: reward);
+            WatchStreakReward: reward,
+            Username: NormalizeLogin(notification.ChatterUserLogin));
     }
 
     internal static List<UkiChatMessagePart> ParseEventSubMessageParts(

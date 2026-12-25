@@ -25,5 +25,6 @@ export interface ChatMessage {
     donationAmount?: string,
     bits?: number,
     watchStreakCount?: number,
-    watchStreakReward?: number
+    watchStreakReward?: number,
+    username?: string
 }

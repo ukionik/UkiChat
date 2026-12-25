@@ -267,7 +267,7 @@ public class TwitchChatService : ITwitchChatService
             _logger.LogInformation("Новая подписка: {DisplayName} ({Tier})", s.DisplayName, s.MsgParamSubPlan);
             var text = string.Format(_localizationService.GetString("twitch.sub"), TierLabel(s.MsgParamSubPlan));
             await _signalRService.SendChatMessageAsync(
-                UkiChatMessage.FromTwitchEvent(s.DisplayName, s.HexColor, text, UkiChatMessageType.Subscription));
+                UkiChatMessage.FromTwitchEvent(s.DisplayName, s.HexColor, text, UkiChatMessageType.Subscription, s.Login));
         };
 
         client.OnReSubscriber += async (_, e) =>
@@ -277,7 +277,7 @@ public class TwitchChatService : ITwitchChatService
             var text = string.Format(_localizationService.GetString("twitch.resub"),
                 TierLabel(s.MsgParamSubPlan), s.MsgParamCumulativeMonths);
             await _signalRService.SendChatMessageAsync(
-                UkiChatMessage.FromTwitchEvent(s.DisplayName, s.HexColor, text, UkiChatMessageType.Subscription));
+                UkiChatMessage.FromTwitchEvent(s.DisplayName, s.HexColor, text, UkiChatMessageType.Subscription, s.Login));
         };
 
         client.OnGiftedSubscription += async (_, e) =>
@@ -289,12 +289,14 @@ public class TwitchChatService : ITwitchChatService
                 return;
 
             var gifter = g.IsAnonymous ? _localizationService.GetString("twitch.anonymousGifter") : g.DisplayName;
-            _logger.LogInformation("Подарочная подписка: {Gifter} -> {Recipient}",
-                gifter, g.MsgParamRecipientDisplayName);
+            var gifterLogin = g.IsAnonymous ? null : g.Login;
+            var recipient = UkiChatMessage.FormatTwitchDisplayName(
+                g.MsgParamRecipientDisplayName, g.MsgParamRecipientUserName);
+            _logger.LogInformation("Подарочная подписка: {Gifter} -> {Recipient}", gifter, recipient);
             var text = string.Format(_localizationService.GetString("twitch.subGift"),
-                TierLabel(g.MsgParamSubPlan), g.MsgParamRecipientDisplayName);
+                TierLabel(g.MsgParamSubPlan), recipient);
             await _signalRService.SendChatMessageAsync(
-                UkiChatMessage.FromTwitchEvent(gifter, g.HexColor, text, UkiChatMessageType.Subscription));
+                UkiChatMessage.FromTwitchEvent(gifter, g.HexColor, text, UkiChatMessageType.Subscription, gifterLogin));
         };
 
         client.OnCommunitySubscription += async (_, e) =>
@@ -303,11 +305,12 @@ public class TwitchChatService : ITwitchChatService
             RegisterCommunityGift(g.MsgParamOriginId);
 
             var gifter = g.IsAnonymous ? _localizationService.GetString("twitch.anonymousGifter") : g.DisplayName;
+            var gifterLogin = g.IsAnonymous ? null : g.Login;
             _logger.LogInformation("Массовый подарок: {Gifter} x{Count}", gifter, g.MsgParamMassGiftCount);
             var text = string.Format(_localizationService.GetString("twitch.subGiftCommunity"),
                 g.MsgParamMassGiftCount, TierLabel(g.MsgParamSubPlan));
             await _signalRService.SendChatMessageAsync(
-                UkiChatMessage.FromTwitchEvent(gifter, g.HexColor, text, UkiChatMessageType.Subscription));
+                UkiChatMessage.FromTwitchEvent(gifter, g.HexColor, text, UkiChatMessageType.Subscription, gifterLogin));
         };
 
         client.OnRaidNotification += async (_, e) =>
@@ -317,7 +320,7 @@ public class TwitchChatService : ITwitchChatService
             _logger.LogInformation("Рейд: {DisplayName} ({Viewers} зрителей)", r.MsgParamDisplayName, viewers);
             var text = string.Format(_localizationService.GetString("twitch.raid"), viewers);
             await _signalRService.SendChatMessageAsync(
-                UkiChatMessage.FromTwitchEvent(r.MsgParamDisplayName, r.HexColor, text, UkiChatMessageType.Raid));
+                UkiChatMessage.FromTwitchEvent(r.MsgParamDisplayName, r.HexColor, text, UkiChatMessageType.Raid, r.MsgParamLogin));
         };
 
         client.OnSendReceiveData += (_, e) =>
