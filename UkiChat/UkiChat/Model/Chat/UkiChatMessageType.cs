@@ -12,5 +12,6 @@ public enum UkiChatMessageType
     Subscription,
     Raid,
     Cheer,
-    WatchStreak
+    WatchStreak,
+    ChannelEvent
 }

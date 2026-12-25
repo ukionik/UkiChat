@@ -18,6 +18,7 @@ public interface ISignalRService
     Task SendChatMessageAsync(UkiChatMessage message);
     Task SendMessageDeletedAsync(string messageId);
     Task SendUserMessagesDeletedAsync(string username);
+    Task SendChatClearedAsync(ChatPlatform platform);
     Task SendTwitchReconnect();
     Task SendVkVideoLiveReconnect();
     Task SendYouTubeReconnect();

@@ -73,6 +73,7 @@ const typeWeights: { type: MessageType; weight: number }[] = [
   { type: 'Cheer', weight: 4 },
   { type: 'WatchStreak', weight: 4 },
   { type: 'ChannelPointsRedemption', weight: 4 },
+  { type: 'ChannelEvent', weight: 4 },
 ]
 
 function pickType(): MessageType {
@@ -105,7 +106,9 @@ export function createSampleMessage(): ChatMessage {
     messageType: type,
   }
 
-  if (type === 'Mention') {
+  if (type === 'Normal' && maybe(0.15)) {
+    msg.isFirstMessage = true
+  } else if (type === 'Mention') {
     msg.messageParts = [{ type: 'Text', content: '@стример ' + pick(texts) }]
   } else if (type === 'Reply') {
     msg.replyTo = {

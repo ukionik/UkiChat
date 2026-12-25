@@ -164,9 +164,9 @@ public class TwitchWatchStreakTest
     }
 
     [Fact]
-    public void HasRequiredScopes_RequiresUserReadChat()
+    public void HasRequiredScopes_RequiresAllConfiguredScopes()
     {
-        Assert.False(TwitchAuthService.HasRequiredScopes(["channel:read:redemptions", "chat:read"]));
-        Assert.True(TwitchAuthService.HasRequiredScopes(["channel:read:redemptions", "chat:read", "user:read:chat"]));
+        Assert.False(TwitchAuthService.HasRequiredScopes(["channel:read:redemptions", "chat:read", "user:read:chat"]));
+        Assert.True(TwitchAuthService.HasRequiredScopes(TwitchAuthService.RequiredScopes));
     }
 }

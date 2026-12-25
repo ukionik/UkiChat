@@ -27,6 +27,8 @@ const eventTag = computed(() => {
   if (m.bits != null) return t('chat.bits', [m.bits])
   if (m.watchStreakCount != null) return t('chat.watchStreak', [m.watchStreakCount])
   if (m.rewardTitle) return m.rewardTitle
+  if (m.eventLabel) return m.eventLabel
+  if (m.isFirstMessage) return t('chat.firstMessage')
   return ''
 })
 
@@ -47,7 +49,7 @@ const boxStyle = computed(() => {
   } else if (type === 'Notification' || type === 'Raid') {
     base.border = '1px solid #f0f'
     base.boxShadow = '0 0 8px rgba(255,0,255,0.6), inset 0 0 6px rgba(255,0,255,0.15)'
-  } else if (type === 'Subscription' || type === 'Cheer' || type === 'WatchStreak') {
+  } else if (type === 'Subscription' || type === 'Cheer' || type === 'WatchStreak' || type === 'ChannelEvent') {
     base.border = '1px solid #b300ff'
     base.boxShadow = '0 0 8px rgba(179,0,255,0.6), inset 0 0 6px rgba(179,0,255,0.15)'
   } else if (variant.value === 'event') {

@@ -9,7 +9,7 @@ export interface ReplyInfo {
     messageParts: MessagePart[]
 }
 
-export type MessageType = 'Normal' | 'Notification' | 'Mention' | 'Reply' | 'Deleted' | 'ChannelPointsRedemption' | 'Donation' | 'Subscription' | 'Raid' | 'Cheer' | 'WatchStreak'
+export type MessageType = 'Normal' | 'Notification' | 'Mention' | 'Reply' | 'Deleted' | 'ChannelPointsRedemption' | 'Donation' | 'Subscription' | 'Raid' | 'Cheer' | 'WatchStreak' | 'ChannelEvent'
 
 export interface ChatMessage {
     id?: string,
@@ -26,5 +26,7 @@ export interface ChatMessage {
     bits?: number,
     watchStreakCount?: number,
     watchStreakReward?: number,
-    username?: string
+    username?: string,
+    isFirstMessage?: boolean,
+    eventLabel?: string
 }

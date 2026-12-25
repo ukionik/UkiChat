@@ -24,7 +24,7 @@ const accent = computed(() => {
     return { background: 'rgba(42, 24, 0, 0.86)', border: 'rgba(255, 170, 60, 0.22)' }
   if (variant === 'mention')
     return { background: 'rgba(40, 0, 0, 0.86)', border: 'rgba(255, 80, 80, 0.22)' }
-  if (type === 'ChannelPointsRedemption' || type === 'Subscription' || type === 'Cheer' || type === 'WatchStreak')
+  if (type === 'ChannelPointsRedemption' || type === 'Subscription' || type === 'Cheer' || type === 'WatchStreak' || type === 'ChannelEvent')
     return { background: 'rgba(28, 0, 45, 0.86)', border: 'rgba(180, 110, 255, 0.22)' }
   if (variant === 'event')
     return { background: 'rgba(0, 30, 12, 0.86)', border: 'rgba(80, 230, 140, 0.22)' }

@@ -45,15 +45,14 @@ public interface ITwitchApiService
     Task<Dictionary<string, TwitchChannelPointReward>> GetCustomRewardsAsync(string broadcasterId, string broadcasterAccessToken);
 
     /// <summary>
-    /// Создаёт EventSub-подписку channel.channel_points_custom_reward_redemption.add через WebSocket-сессию.
+    /// Создаёт EventSub-подписку указанного типа и версии через WebSocket-сессию.
     /// </summary>
-    Task CreateChannelPointsRedemptionSubscriptionAsync(string broadcasterId, string sessionId, string accessToken);
-
-    /// <summary>
-    /// Создаёт EventSub-подписку channel.chat.notification (v1) через WebSocket-сессию.
-    /// Требует scope user:read:chat; работает на любом канале (broadcasterId может отличаться от userId).
-    /// </summary>
-    Task CreateChannelChatNotificationSubscriptionAsync(string broadcasterId, string userId, string sessionId, string accessToken);
+    Task CreateEventSubSubscriptionAsync(
+        string type,
+        string version,
+        Dictionary<string, string> condition,
+        string sessionId,
+        string accessToken);
 
     /// <summary>
     /// Обменивает authorization code на access/refresh токены пользователя.

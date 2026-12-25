@@ -119,35 +119,19 @@ public class TwitchApiService : ITwitchApiService
         });
     }
 
-    public Task CreateChannelPointsRedemptionSubscriptionAsync(string broadcasterId, string sessionId, string accessToken)
+    public Task CreateEventSubSubscriptionAsync(
+        string type,
+        string version,
+        Dictionary<string, string> condition,
+        string sessionId,
+        string accessToken)
     {
-        return MeasureAsync($"CreateChannelPointsRedemptionSubscriptionAsync({broadcasterId})", () =>
+        return MeasureAsync($"CreateEventSubSubscriptionAsync({type} v{version})", () =>
         {
             EnsureInitialized();
-            var condition = new Dictionary<string, string> { ["broadcaster_user_id"] = broadcasterId };
             return _api!.Helix.EventSub.CreateEventSubSubscriptionAsync(
-                "channel.channel_points_custom_reward_redemption.add",
-                "1",
-                condition,
-                EventSubTransportMethod.Websocket,
-                websocketSessionId: sessionId,
-                accessToken: accessToken);
-        });
-    }
-
-    public Task CreateChannelChatNotificationSubscriptionAsync(string broadcasterId, string userId, string sessionId, string accessToken)
-    {
-        return MeasureAsync($"CreateChannelChatNotificationSubscriptionAsync({broadcasterId})", () =>
-        {
-            EnsureInitialized();
-            var condition = new Dictionary<string, string>
-            {
-                ["broadcaster_user_id"] = broadcasterId,
-                ["user_id"] = userId
-            };
-            return _api!.Helix.EventSub.CreateEventSubSubscriptionAsync(
-                "channel.chat.notification",
-                "1",
+                type,
+                version,
                 condition,
                 EventSubTransportMethod.Websocket,
                 websocketSessionId: sessionId,

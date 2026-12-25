@@ -18,7 +18,7 @@ function getMessageStyle() {
   const type = props.message.messageType
   if (type === 'Notification' || type === 'Mention' || type === 'Reply' || type === 'ChannelPointsRedemption'
       || type === 'Donation' || type === 'Subscription' || type === 'Raid' || type === 'Cheer'
-      || type === 'WatchStreak') {
+      || type === 'WatchStreak' || type === 'ChannelEvent') {
     base.paddingLeft = `${0.375 * props.scale}rem`
   }
   return base
@@ -34,6 +34,7 @@ function getMessageClass(messageType: MessageType | undefined) {
   if (messageType === 'Raid') return 'bg-blue-500/10 border-l-[3px] border-blue-400 rounded-r-sm'
   if (messageType === 'Cheer') return 'bg-cyan-500/10 border-l-[3px] border-cyan-400 rounded-r-sm'
   if (messageType === 'WatchStreak') return 'bg-amber-500/10 border-l-[3px] border-amber-400 rounded-r-sm'
+  if (messageType === 'ChannelEvent') return 'bg-indigo-500/10 border-l-[3px] border-indigo-400 rounded-r-sm'
   return ''
 }
 

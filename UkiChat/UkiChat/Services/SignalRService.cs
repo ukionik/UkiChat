@@ -106,6 +106,8 @@ public class SignalRService(IHubContext<AppHub> hubContext) : ISignalRService
 
     public Task SendUserMessagesDeletedAsync(string username) => Broadcast("OnUserMessagesDeleted", username);
 
+    public Task SendChatClearedAsync(ChatPlatform platform) => Broadcast("OnChatCleared", platform.ToString());
+
     public Task SendTwitchReconnect() => Broadcast("OnTwitchReconnect");
 
     public Task SendVkVideoLiveReconnect() => Broadcast("OnVkVideoLiveReconnect");

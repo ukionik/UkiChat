@@ -24,7 +24,7 @@ function accentColor(message: ChatMessage): string {
   const variant = messageVariant(type)
   if (type === 'Notification' || type === 'Raid') return '255, 176, 80'
   if (variant === 'mention') return '255, 90, 100'
-  if (type === 'ChannelPointsRedemption' || type === 'Subscription' || type === 'Cheer' || type === 'WatchStreak') return '190, 130, 255'
+  if (type === 'ChannelPointsRedemption' || type === 'Subscription' || type === 'Cheer' || type === 'WatchStreak' || type === 'ChannelEvent') return '190, 130, 255'
   if (variant === 'event') return '90, 230, 160'
   return '255, 255, 255'
 }

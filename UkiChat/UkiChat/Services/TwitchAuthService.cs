@@ -13,12 +13,31 @@ public class TwitchAuthService : ITwitchAuthService
     // Должен быть точно зарегистрирован в OAuth Redirect URLs приложения на dev.twitch.tv.
     public const string RedirectUri = "http://localhost:5000/twitch/auth/callback";
 
-    // channel:read:redemptions — названия кастомных наград (channel points).
+    // channel:read:redemptions — названия кастомных и автоматических наград (channel points).
     // chat:read — подключение к IRC. Отдельного «токена чат-бота» больше нет: чат ездит на
     // токене авторизованного пользователя.
-    // user:read:chat — EventSub-уведомления чата (channel.chat.notification, включая watch streak).
+    // user:read:chat — EventSub-события чата (channel.chat.notification, clear, chat_settings.update).
+    // moderator:read:followers — новые фолловеры (channel.follow v2).
+    // bits:read — траты Bits, Power-ups и комбо (channel.bits.use).
+    // channel:read:hype_train — хайповоз (channel.hype_train.* v2).
+    // channel:read:polls — опросы канала (channel.poll.*).
+    // channel:read:predictions — ставки/прогнозы канала (channel.prediction.*).
+    // channel:read:ads — начало рекламной паузы (channel.ad_break.begin).
+    // moderator:read:shoutouts — шаутауты (channel.shoutout.*).
     // При изменении списка старые токены становятся недостаточными — см. HasRequiredScopes.
-    public static readonly string[] RequiredScopes = ["channel:read:redemptions", "chat:read", "user:read:chat"];
+    public static readonly string[] RequiredScopes =
+    [
+        "channel:read:redemptions",
+        "chat:read",
+        "user:read:chat",
+        "moderator:read:followers",
+        "bits:read",
+        "channel:read:hype_train",
+        "channel:read:polls",
+        "channel:read:predictions",
+        "channel:read:ads",
+        "moderator:read:shoutouts"
+    ];
 
     private static readonly string Scopes = string.Join(' ', RequiredScopes);
 

@@ -24,7 +24,7 @@ const paper = computed(() => {
   const variant = messageVariant(type)
   if (type === 'Notification' || type === 'Raid') return { bg: '#ffd9a8', fold: '#e8ab5f' }
   if (variant === 'mention') return { bg: '#ffb8b8', fold: '#ea8080' }
-  if (type === 'ChannelPointsRedemption' || type === 'Subscription' || type === 'Cheer' || type === 'WatchStreak') return { bg: '#dcc2ff', fold: '#b28ded' }
+  if (type === 'ChannelPointsRedemption' || type === 'Subscription' || type === 'Cheer' || type === 'WatchStreak' || type === 'ChannelEvent') return { bg: '#dcc2ff', fold: '#b28ded' }
   if (variant === 'event') return { bg: '#bdf3c2', fold: '#84d18b' }
   return { bg: '#fff3a8', fold: '#e8d45f' }
 })

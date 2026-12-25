@@ -28,6 +28,7 @@ const BORDER_COLORS: Record<string, string> = {
   Subscription: 'rgba(145, 70, 255, 0.8)',
   Cheer: 'rgba(145, 70, 255, 0.8)',
   WatchStreak: 'rgba(145, 70, 255, 0.8)',
+  ChannelEvent: 'rgba(145, 70, 255, 0.8)',
   Donation: 'rgba(46, 204, 113, 0.7)',
   Mention: 'rgba(231, 76, 60, 0.7)',
 }

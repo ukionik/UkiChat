@@ -12,6 +12,8 @@ const props = withDefaults(defineProps<{
   donoClass?: string
   bitsClass?: string
   streakClass?: string
+  firstMessageClass?: string
+  eventLabelClass?: string
   replyClass?: string
   // Нижний отступ строк (для «карточных» тем, где блоки разнесены).
   withMargin?: boolean
@@ -23,6 +25,8 @@ const props = withDefaults(defineProps<{
   donoClass: 'text-green-400',
   bitsClass: 'text-cyan-400',
   streakClass: 'text-amber-400',
+  firstMessageClass: 'text-emerald-400',
+  eventLabelClass: 'text-violet-300',
   replyClass: 'text-gray-400',
   withMargin: false,
   showReplyText: true,
@@ -58,6 +62,17 @@ const rowStyle = computed(() => ({ fontSize: fontSize.value, marginBottom: margi
     <img src="/images/watch-streak.svg" alt="watch streak" class="shrink-0" :style="{ height: '1em', width: '1em' }">
     <span class="truncate font-semibold">{{ t('chat.watchStreak', [message.watchStreakCount]) }}</span>
     <span v-if="message.watchStreakReward" class="shrink-0 opacity-75">· +{{ message.watchStreakReward }}</span>
+  </div>
+
+  <!-- Заголовок события с пользовательским сообщением (анонс, ресаб с текстом, годовщина модератора и т.п.) -->
+  <div v-if="message.eventLabel" class="flex items-center gap-1 truncate" :class="eventLabelClass" :style="rowStyle">
+    <span class="truncate font-semibold">{{ message.eventLabel }}</span>
+  </div>
+
+  <!-- Первое сообщение в чате -->
+  <div v-if="message.isFirstMessage" class="flex items-center gap-1 truncate" :class="firstMessageClass" :style="rowStyle">
+    <span aria-hidden="true">✦</span>
+    <span class="truncate font-medium">{{ t('chat.firstMessage') }}</span>
   </div>
 
   <!-- Ответ на сообщение -->

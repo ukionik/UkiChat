@@ -87,9 +87,6 @@ public class TwitchChatService : ITwitchChatService
     // авто-реконнекта TwitchLib не нужно.
     private volatile bool _intentionalDisconnect;
 
-    // Origin-id недавних массовых подарков — чтобы не дублировать отдельными subgift-событиями.
-    private readonly Dictionary<string, DateTime> _communityGiftOrigins = new();
-
     // Бейджи, в отличие от эмотов 7TV/FFZ/BTTV, обязательны для отображения чата, поэтому при
     // неудачной первой загрузке (например, DNS ещё не поднялся после старта ПК) повторяем в фоне
     // с нарастающей задержкой. Циклы (глобальный и канальный) хранятся по ключу, новый запуск
@@ -261,67 +258,8 @@ public class TwitchChatService : ITwitchChatService
             await _signalRService.SendUserMessagesDeletedAsync(e.UserTimeout.Username);
         };
 
-        client.OnNewSubscriber += async (_, e) =>
-        {
-            var s = e.Subscriber;
-            _logger.LogInformation("Новая подписка: {DisplayName} ({Tier})", s.DisplayName, s.MsgParamSubPlan);
-            var text = string.Format(_localizationService.GetString("twitch.sub"), TierLabel(s.MsgParamSubPlan));
-            await _signalRService.SendChatMessageAsync(
-                UkiChatMessage.FromTwitchEvent(s.DisplayName, s.HexColor, text, UkiChatMessageType.Subscription, s.Login));
-        };
-
-        client.OnReSubscriber += async (_, e) =>
-        {
-            var s = e.ReSubscriber;
-            _logger.LogInformation("Ресаб: {DisplayName} ({Months} мес.)", s.DisplayName, s.MsgParamCumulativeMonths);
-            var text = string.Format(_localizationService.GetString("twitch.resub"),
-                TierLabel(s.MsgParamSubPlan), s.MsgParamCumulativeMonths);
-            await _signalRService.SendChatMessageAsync(
-                UkiChatMessage.FromTwitchEvent(s.DisplayName, s.HexColor, text, UkiChatMessageType.Subscription, s.Login));
-        };
-
-        client.OnGiftedSubscription += async (_, e) =>
-        {
-            var g = e.GiftedSubscription;
-            // Массовый подарок шлёт сводку (OnCommunitySubscription) + по одному subgift на каждого
-            // получателя с тем же origin-id. Сводку уже показали — отдельные дубли пропускаем.
-            if (IsPartOfCommunityGift(g.MsgParamOriginId))
-                return;
-
-            var gifter = g.IsAnonymous ? _localizationService.GetString("twitch.anonymousGifter") : g.DisplayName;
-            var gifterLogin = g.IsAnonymous ? null : g.Login;
-            var recipient = UkiChatMessage.FormatTwitchDisplayName(
-                g.MsgParamRecipientDisplayName, g.MsgParamRecipientUserName);
-            _logger.LogInformation("Подарочная подписка: {Gifter} -> {Recipient}", gifter, recipient);
-            var text = string.Format(_localizationService.GetString("twitch.subGift"),
-                TierLabel(g.MsgParamSubPlan), recipient);
-            await _signalRService.SendChatMessageAsync(
-                UkiChatMessage.FromTwitchEvent(gifter, g.HexColor, text, UkiChatMessageType.Subscription, gifterLogin));
-        };
-
-        client.OnCommunitySubscription += async (_, e) =>
-        {
-            var g = e.GiftedSubscription;
-            RegisterCommunityGift(g.MsgParamOriginId);
-
-            var gifter = g.IsAnonymous ? _localizationService.GetString("twitch.anonymousGifter") : g.DisplayName;
-            var gifterLogin = g.IsAnonymous ? null : g.Login;
-            _logger.LogInformation("Массовый подарок: {Gifter} x{Count}", gifter, g.MsgParamMassGiftCount);
-            var text = string.Format(_localizationService.GetString("twitch.subGiftCommunity"),
-                g.MsgParamMassGiftCount, TierLabel(g.MsgParamSubPlan));
-            await _signalRService.SendChatMessageAsync(
-                UkiChatMessage.FromTwitchEvent(gifter, g.HexColor, text, UkiChatMessageType.Subscription, gifterLogin));
-        };
-
-        client.OnRaidNotification += async (_, e) =>
-        {
-            var r = e.RaidNotification;
-            int.TryParse(r.MsgParamViewerCount, out var viewers);
-            _logger.LogInformation("Рейд: {DisplayName} ({Viewers} зрителей)", r.MsgParamDisplayName, viewers);
-            var text = string.Format(_localizationService.GetString("twitch.raid"), viewers);
-            await _signalRService.SendChatMessageAsync(
-                UkiChatMessage.FromTwitchEvent(r.MsgParamDisplayName, r.HexColor, text, UkiChatMessageType.Raid, r.MsgParamLogin));
-        };
+        // Подписки, ресабы, подарки и рейды обрабатываются через EventSub (channel.chat.notification),
+        // чтобы получать тексты ресабов с эмоутами, бейджи и Shared Chat без дублей с IRC.
 
         client.OnSendReceiveData += (_, e) =>
         {
@@ -550,44 +488,6 @@ public class TwitchChatService : ITwitchChatService
 
         await fresh.JoinChannelAsync(channel, true);
         return true;
-    }
-
-    // Человекочитаемая метка уровня подписки для текста события.
-    private static string TierLabel(SubscriptionPlan plan) => plan switch
-    {
-        SubscriptionPlan.Prime => "Prime",
-        SubscriptionPlan.Tier2 => "Tier 2",
-        SubscriptionPlan.Tier3 => "Tier 3",
-        _ => "Tier 1"
-    };
-
-    private void RegisterCommunityGift(string? originId)
-    {
-        if (string.IsNullOrEmpty(originId)) return;
-        lock (_communityGiftOrigins)
-        {
-            PruneCommunityGiftOrigins();
-            _communityGiftOrigins[originId] = DateTime.UtcNow;
-        }
-    }
-
-    private bool IsPartOfCommunityGift(string? originId)
-    {
-        if (string.IsNullOrEmpty(originId)) return false;
-        lock (_communityGiftOrigins)
-        {
-            PruneCommunityGiftOrigins();
-            return _communityGiftOrigins.ContainsKey(originId);
-        }
-    }
-
-    // Отдельные subgift приходят сразу следом за сводкой; держим origin-id пару минут с запасом.
-    private void PruneCommunityGiftOrigins()
-    {
-        var cutoff = DateTime.UtcNow.AddMinutes(-2);
-        var stale = _communityGiftOrigins.Where(kv => kv.Value < cutoff).Select(kv => kv.Key).ToList();
-        foreach (var key in stale)
-            _communityGiftOrigins.Remove(key);
     }
 
     public async Task ConnectAsync(TwitchConnectionParams connectionParams)

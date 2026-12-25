@@ -51,6 +51,9 @@ const boxStyle = computed(() => {
   if (type === 'WatchStreak') {
     return { ...base, background: 'linear-gradient(rgba(150, 90, 20, 0.6), rgba(110, 60, 10, 0.7))' }
   }
+  if (type === 'ChannelEvent') {
+    return { ...base, background: 'linear-gradient(rgba(70, 75, 165, 0.6), rgba(45, 50, 125, 0.7))' }
+  }
   return { ...base, background: 'linear-gradient(rgba(70, 70, 70, 0.6), rgba(50, 50, 50, 0.7))' }
 })
 </script>

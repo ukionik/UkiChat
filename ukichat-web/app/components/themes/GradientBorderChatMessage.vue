@@ -23,7 +23,7 @@ const textColor = computed(() => {
   const variant = messageVariant(type)
   if (type === 'Notification' || type === 'Raid') return '#ffb266'
   if (variant === 'mention') return '#ff6b7a'
-  if (type === 'ChannelPointsRedemption' || type === 'Subscription' || type === 'Cheer' || type === 'WatchStreak') return '#c58bff'
+  if (type === 'ChannelPointsRedemption' || type === 'Subscription' || type === 'Cheer' || type === 'WatchStreak' || type === 'ChannelEvent') return '#c58bff'
   if (variant === 'event') return '#69f0ae'
   return 'inherit'
 })

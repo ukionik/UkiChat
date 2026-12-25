@@ -25,6 +25,8 @@ const eventTag = computed(() => {
   if (m.bits != null) return t('chat.bits', [m.bits])
   if (m.watchStreakCount != null) return t('chat.watchStreak', [m.watchStreakCount])
   if (m.rewardTitle) return m.rewardTitle
+  if (m.eventLabel) return m.eventLabel
+  if (m.isFirstMessage) return t('chat.firstMessage')
   return ''
 })
 
@@ -34,7 +36,7 @@ const textColor = computed(() => {
   const type = props.message.messageType
   if (type === 'Notification' || type === 'Raid') return '#ffa733'
   if (variant.value === 'mention') return '#ff5577'
-  if (type === 'ChannelPointsRedemption' || type === 'Subscription' || type === 'Cheer' || type === 'WatchStreak') return '#c07cff'
+  if (type === 'ChannelPointsRedemption' || type === 'Subscription' || type === 'Cheer' || type === 'WatchStreak' || type === 'ChannelEvent') return '#c07cff'
   if (variant.value === 'event') return '#a8ff3e'
   return '#3eff7e'
 })

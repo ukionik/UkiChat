@@ -24,7 +24,7 @@ const sheen = computed(() => {
   const variant = messageVariant(type)
   if (type === 'Notification' || type === 'Raid') return ['255, 190, 90', '255, 130, 160', '255, 225, 140']
   if (variant === 'mention') return ['255, 90, 120', '255, 140, 190', '255, 180, 120']
-  if (type === 'ChannelPointsRedemption' || type === 'Subscription' || type === 'Cheer' || type === 'WatchStreak') return ['190, 120, 255', '140, 170, 255', '235, 150, 255']
+  if (type === 'ChannelPointsRedemption' || type === 'Subscription' || type === 'Cheer' || type === 'WatchStreak' || type === 'ChannelEvent') return ['190, 120, 255', '140, 170, 255', '235, 150, 255']
   if (variant === 'event') return ['110, 255, 190', '140, 230, 255', '190, 255, 150']
   return ['255, 120, 200', '120, 200, 255', '160, 255, 220']
 })

@@ -11,7 +11,8 @@ export type ThemeVariant = 'mention' | 'event' | 'notification' | 'normal'
 export function messageVariant(type: MessageType | undefined): ThemeVariant {
   if (type === 'Mention') return 'mention'
   if (type === 'Donation' || type === 'Subscription' || type === 'Raid'
-      || type === 'Cheer' || type === 'ChannelPointsRedemption' || type === 'WatchStreak') return 'event'
+      || type === 'Cheer' || type === 'ChannelPointsRedemption' || type === 'WatchStreak'
+      || type === 'ChannelEvent') return 'event'
   if (type === 'Notification') return 'notification'
   return 'normal'
 }

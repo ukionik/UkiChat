@@ -26,7 +26,9 @@ public record UkiChatMessage(ChatPlatform Platform
     , int? Bits = null
     , int? WatchStreakCount = null
     , int? WatchStreakReward = null
-    , string? Username = null)
+    , string? Username = null
+    , bool IsFirstMessage = false
+    , string? EventLabel = null)
 {
     /// <summary>
     /// Форматирует ник пользователя Twitch: если display-name отличается от латинского логина
@@ -102,7 +104,8 @@ public record UkiChatMessage(ChatPlatform Platform
             rewardTitle,
             rewardCost,
             Bits: bits,
-            Username: NormalizeLogin(twitchMessage.Username));
+            Username: NormalizeLogin(twitchMessage.Username),
+            IsFirstMessage: twitchMessage.IsFirstMessage);
     }
 
     /// <summary>

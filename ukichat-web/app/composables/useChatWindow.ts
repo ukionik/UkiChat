@@ -135,6 +135,13 @@ export function useChatWindow(target: ChatWindowTarget) {
             .forEach(m => m.messageType = 'Deleted')
     })
 
+    on('OnChatCleared', (platform: string) => {
+        const target = platform.toLowerCase()
+        messages.value = messages.value.filter(m =>
+            m.platform.toLowerCase() !== target || m.messageType === 'Notification',
+        )
+    })
+
     onConnected(loadState)
 
     // Соединение поднимается в фоне и бесконечно повторяет попытки, ждать его не нужно.
