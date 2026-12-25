@@ -114,14 +114,24 @@ public static class DIConfiguration
         services.AddSingleton(
             LoggerFactory.Create(b => b.AddSerilog(donationAlertsLogger, dispose: true))
                 .CreateLogger<DonationAlertsCentrifugeClient>());
+
+        LogCleaner.StartPeriodicCleanup();
     }
 
     private static Logger CreateLogger(LogEventLevel level, string fileName,
         RollingInterval rollingInterval = RollingInterval.Infinite)
     {
+        var retainedTimeLimit = rollingInterval == RollingInterval.Infinite
+            ? (TimeSpan?)null
+            : LogCleaner.RetentionPeriod;
+
         var logger = new LoggerConfiguration()
             .MinimumLevel.Is(level)
-            .WriteTo.Async(a => a.File(AppPaths.LogFile(fileName), rollingInterval: rollingInterval))
+            .WriteTo.Async(a => a.File(
+                AppPaths.LogFile(fileName),
+                rollingInterval: rollingInterval,
+                retainedFileCountLimit: null,
+                retainedFileTimeLimit: retainedTimeLimit))
             .CreateLogger();
 
         // Первой строкой — версия: логи присылают по одному файлу, без соседнего startup-лога,
