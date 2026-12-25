@@ -1,4 +1,5 @@
 // https://nuxt.com/docs/api/configuration/nuxt-config
+import {existsSync} from 'fs'
 import {resolve} from 'path'
 
 export default defineNuxtConfig({
@@ -19,8 +20,10 @@ export default defineNuxtConfig({
     // В dev-режиме этого блока быть не должно: nitro чистит output-папку при старте
     // и затирает wwwroot WPF-приложения.
     $production: {
-        // Отдельная папка сборки, чтобы generate не ломал .nuxt запущенного dev-сервера
-        buildDir: '.nuxt-prod',
+        // Отдельная папка сборки, чтобы generate не ломал .nuxt запущенного dev-сервера.
+        // Если .nuxt/tsconfig.app.json ещё нет (свежий клон или после очистки .nuxt),
+        // собираем в .nuxt — иначе Vite (tsconfck) падает на ссылках из tsconfig.json.
+        buildDir: existsSync(resolve(__dirname, '.nuxt/tsconfig.app.json')) ? '.nuxt-prod' : '.nuxt',
         nitro: {
             // Меняем папку, куда будут складываться публичные файлы
             output: {
