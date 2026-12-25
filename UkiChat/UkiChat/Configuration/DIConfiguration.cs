@@ -121,17 +121,14 @@ public static class DIConfiguration
     private static Logger CreateLogger(LogEventLevel level, string fileName,
         RollingInterval rollingInterval = RollingInterval.Infinite)
     {
-        var retainedTimeLimit = rollingInterval == RollingInterval.Infinite
-            ? (TimeSpan?)null
-            : LogCleaner.RetentionPeriod;
-
+        // Сброс лимита Serilog (по умолчанию 31 файл): хранением логов целиком управляет
+        // LogCleaner — оставляем ровно 30 последних активных дней независимо от перерывов.
         var logger = new LoggerConfiguration()
             .MinimumLevel.Is(level)
             .WriteTo.Async(a => a.File(
                 AppPaths.LogFile(fileName),
                 rollingInterval: rollingInterval,
-                retainedFileCountLimit: null,
-                retainedFileTimeLimit: retainedTimeLimit))
+                retainedFileCountLimit: null))
             .CreateLogger();
 
         // Первой строкой — версия: логи присылают по одному файлу, без соседнего startup-лога,
