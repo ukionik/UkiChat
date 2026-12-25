@@ -616,6 +616,8 @@ public class TwitchChatService : ITwitchChatService
             // OnDisconnected) не утащили нас в цикл реконнекта по уже отозванному токену.
             _logger.LogInformation("ReapplyCredentialsAsync: авторизация снята — отключаем чат");
             _intentionalDisconnect = true;
+            CancelBadgesRetryLoop("global");
+            CancelBadgesRetryLoop("channel");
             Interlocked.Increment(ref _clientGeneration);
             var old = _twitchClient;
             _ = Task.Run(async () =>
@@ -749,8 +751,21 @@ public class TwitchChatService : ITwitchChatService
             _logger.LogInformation("Загружено {Count} глобальных значков Twitch из БД", dbBadges.Count);
         }
 
+        // Без пользовательского OAuth-токена Helix-вызов гарантированно упадёт с
+        // ClientIdAndOAuthTokenRequired, а цикл повторов будет безуспешно спамить в лог.
+        // После входа пользователя TwitchAuthService.HandleCallbackAsync вызовет загрузку снова.
+        if (!_twitchApiService.HasAccessToken)
+        {
+            _logger.LogInformation("Нет авторизации Twitch — загрузка глобальных значков из API пропущена");
+            StartupDiagnostics.Log("twitch-chat", "  нет авторизации — глобальные значки Twitch из API пропущены");
+            return;
+        }
+
         if (!await TryLoadTwitchGlobalBadgesFromApiAsync())
-            StartBadgesRetryLoop("global", TryLoadTwitchGlobalBadgesFromApiAsync);
+            StartBadgesRetryLoop("global", () =>
+                !_twitchApiService.HasAccessToken
+                    ? Task.FromResult(true)
+                    : TryLoadTwitchGlobalBadgesFromApiAsync());
     }
 
     private async Task<bool> TryLoadTwitchGlobalBadgesFromApiAsync()
@@ -811,11 +826,22 @@ public class TwitchChatService : ITwitchChatService
                 dbBadges.Count, twitchSettings.Channel);
         }
 
+        if (!_twitchApiService.HasAccessToken)
+        {
+            _logger.LogInformation("Нет авторизации Twitch — загрузка значков канала {Channel} из API пропущена",
+                twitchSettings.Channel);
+            StartupDiagnostics.Log("twitch-chat",
+                $"  нет авторизации — значки канала {twitchSettings.Channel} из API пропущены");
+            return;
+        }
+
         if (!await TryLoadTwitchChannelBadgesFromApiAsync(twitchSettings))
         {
             var broadcasterId = twitchSettings.ApiBroadcasterId;
             StartBadgesRetryLoop("channel", async () =>
             {
+                if (!_twitchApiService.HasAccessToken)
+                    return true;
                 // Перечитываем настройки: за время ожидания канал мог смениться —
                 // тогда этот цикл устарел и завершается (новый запустит LoadChannelDataAsync).
                 var settings = _databaseContext.TwitchSettingsRepository.GetActiveSettings();
@@ -1061,6 +1087,13 @@ public class TwitchChatService : ITwitchChatService
 
     private async Task<string> LoadBroadcasterIdAsync(string newChannel)
     {
+        if (!_twitchApiService.HasAccessToken)
+        {
+            _logger.LogInformation("Нет авторизации Twitch — загрузка broadcasterId для канала {Channel} пропущена",
+                newChannel);
+            return "";
+        }
+
         try
         {
             var id = await _twitchApiService.GetBroadcasterIdAsync(newChannel);
@@ -1161,7 +1194,8 @@ public class TwitchChatService : ITwitchChatService
         // Награды можно прочитать только для собственного канала авторизованного пользователя:
         // Twitch требует, чтобы broadcaster_id совпадал с user_id токена.
         if (string.IsNullOrEmpty(twitchSettings.UserId) ||
-            string.IsNullOrEmpty(twitchSettings.UserAccessToken))
+            string.IsNullOrEmpty(twitchSettings.UserAccessToken) ||
+            !_twitchApiService.HasAccessToken)
             return;
 
         try

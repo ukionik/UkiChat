@@ -15,8 +15,20 @@ namespace UkiChat.Services;
 
 public class TwitchApiService : ITwitchApiService
 {
-    private TwitchAPI? _api;
-    private bool _isInitialized;
+    private volatile TwitchAPI? _api;
+    private volatile bool _isInitialized;
+
+    public bool HasAccessToken
+    {
+        get
+        {
+            var api = _api;
+            return _isInitialized &&
+                   api != null &&
+                   !string.IsNullOrWhiteSpace(api.Settings.ClientId) &&
+                   !string.IsNullOrWhiteSpace(api.Settings.AccessToken);
+        }
+    }
 
     public Task InitializeAsync(string clientId, string accessToken)
     {

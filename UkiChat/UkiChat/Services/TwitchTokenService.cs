@@ -131,7 +131,7 @@ public class TwitchTokenService : ITwitchTokenService
 
         if (!force)
         {
-            var check = await CheckTokenAsync(settings.UserAccessToken);
+            var check = await CheckTokenAsync(settings.UserAccessToken, settings.ApiClientId);
             if (check == TokenCheck.Ok) return true;
             // Токену не хватает scope — авторизация уже снята, продлевать нечего.
             if (check == TokenCheck.Unusable) return false;
@@ -149,7 +149,7 @@ public class TwitchTokenService : ITwitchTokenService
                 _logger.LogWarning("Обновлённому токену Twitch не хватает scope — нужна повторная авторизация");
                 StartupDiagnostics.Log("twitch-token",
                     "Обновлённому токену не хватает scope — требуется повторная авторизация");
-                await HandleOutdatedScopesAsync();
+                await HandleOutdatedScopesAsync(settings.ApiClientId);
                 return false;
             }
 
@@ -178,6 +178,8 @@ public class TwitchTokenService : ITwitchTokenService
             _logger.LogError(ex, "Refresh-токен Twitch отвергнут — снимаем авторизацию");
             StartupDiagnostics.LogError("twitch-token", "Refresh-токен отвергнут, сбрасываем авторизацию", ex);
             _databaseService.ClearTwitchUserAuth();
+            if (!string.IsNullOrEmpty(settings.ApiClientId))
+                await _twitchApiService.InitializeAsync(settings.ApiClientId, "");
             return false;
         }
         catch (Exception ex)
@@ -206,7 +208,7 @@ public class TwitchTokenService : ITwitchTokenService
     ///     Недоступный /validate трактуем в пользу токена: заменять живой токен из-за пропавшей
     ///     сети не нужно, а если он всё-таки мёртв — это выяснится при следующей проверке.
     /// </summary>
-    private async Task<TokenCheck> CheckTokenAsync(string accessToken)
+    private async Task<TokenCheck> CheckTokenAsync(string accessToken, string? apiClientId)
     {
         try
         {
@@ -225,7 +227,7 @@ public class TwitchTokenService : ITwitchTokenService
                 _logger.LogWarning("Токену Twitch не хватает scope — нужна повторная авторизация");
                 StartupDiagnostics.Log("twitch-token",
                     "Сохранённому токену не хватает scope — требуется повторная авторизация");
-                await HandleOutdatedScopesAsync();
+                await HandleOutdatedScopesAsync(apiClientId);
                 return TokenCheck.Unusable;
             }
 
@@ -249,9 +251,11 @@ public class TwitchTokenService : ITwitchTokenService
         }
     }
 
-    private async Task HandleOutdatedScopesAsync()
+    private async Task HandleOutdatedScopesAsync(string? apiClientId)
     {
         _databaseService.ClearTwitchUserAuth();
+        if (!string.IsNullOrEmpty(apiClientId))
+            await _twitchApiService.InitializeAsync(apiClientId, "");
         Interlocked.Exchange(ref _outdatedScopesNotified, 1);
         await _signalRService.SendTwitchAuthChanged(_databaseService.GetTwitchAuthStatus());
         await _signalRService.SendChatMessageAsync(

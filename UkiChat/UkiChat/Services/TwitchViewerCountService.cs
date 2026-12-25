@@ -58,7 +58,9 @@ public class TwitchViewerCountService : ITwitchViewerCountService
 
             // Helix ходит токеном авторизованного пользователя; клиент инициализируется и обновляется
             // централизованно в AppInitializationService / TwitchTokenService / TwitchAuthService.
-            if (string.IsNullOrEmpty(settings.ApiClientId) || string.IsNullOrEmpty(settings.UserAccessToken))
+            if (string.IsNullOrEmpty(settings.ApiClientId) ||
+                string.IsNullOrEmpty(settings.UserAccessToken) ||
+                !_twitchApiService.HasAccessToken)
                 return;
 
             var (viewerCount, startedAt) = await _twitchApiService.GetStreamInfoAsync(settings.Channel);

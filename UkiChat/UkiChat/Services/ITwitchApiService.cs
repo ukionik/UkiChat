@@ -10,6 +10,13 @@ namespace UkiChat.Services;
 
 public interface ITwitchApiService
 {
+    /// <summary>
+    ///     Готов ли клиент выполнять Helix-вызовы (инициализирован с непустыми ClientId и AccessToken).
+    ///     Без пользовательской авторизации клиент инициализируется с пустым токеном только под
+    ///     OAuth-операции (обмен кода, валидация, refresh).
+    /// </summary>
+    bool HasAccessToken { get; }
+
     Task InitializeAsync(string clientId, string accessToken);
     Task<bool> ValidateAccessTokenAsync();
     Task<GetGlobalChatBadgesResponse> GetGlobalChatBadgesAsync();

@@ -115,7 +115,9 @@ public class TwitchEventSubService : ITwitchEventSubService
             return; // уже запущено
 
         var settings = _databaseContext.TwitchSettingsRepository.GetActiveSettings();
-        if (string.IsNullOrEmpty(settings.UserId) || string.IsNullOrEmpty(settings.UserAccessToken))
+        if (string.IsNullOrEmpty(settings.UserId) ||
+            string.IsNullOrEmpty(settings.UserAccessToken) ||
+            !_twitchApiService.HasAccessToken)
         {
             _logger.LogDebug("EventSub: пользователь не авторизован — старт пропущен");
             return;

@@ -179,15 +179,16 @@ public class TwitchAuthService : ITwitchAuthService
         var twitchSettings = _databaseContext.TwitchSettingsRepository.GetActiveSettings();
 
         _databaseService.ClearTwitchUserAuth();
+        // Сбрасываем токен и в Helix-клиенте сразу после снятия авторизации, оставляя его
+        // инициализированным: следующая авторизация снова пойдёт через ExchangeCodeForTokensAsync
+        // на этом же объекте, а фоновые Helix-вызовы увидят HasAccessToken == false.
+        if (!string.IsNullOrEmpty(twitchSettings.ApiClientId))
+            await _twitchApiService.InitializeAsync(twitchSettings.ApiClientId, "");
+
         await _twitchEventSubService.StopAsync();
         // Токена больше нет — чат обязан отвалиться, иначе продолжит читать по отозванным
         // учётным данным до первого разрыва соединения.
         await _twitchChatService.ReapplyCredentialsAsync();
-
-        // Сбрасываем токен и в Helix-клиенте, оставляя его инициализированным: следующая
-        // авторизация снова пойдёт через ExchangeCodeForTokensAsync на этом же объекте.
-        if (!string.IsNullOrEmpty(twitchSettings.ApiClientId))
-            await _twitchApiService.InitializeAsync(twitchSettings.ApiClientId, "");
         _logger.LogInformation("Twitch авторизация сброшена");
         await _signalRService.SendTwitchAuthChanged(GetStatus());
     }
