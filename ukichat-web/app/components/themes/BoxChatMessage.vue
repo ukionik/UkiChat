@@ -48,6 +48,9 @@ const boxStyle = computed(() => {
   if (type === 'Cheer') {
     return { ...base, background: 'linear-gradient(rgba(30, 130, 150, 0.6), rgba(20, 100, 120, 0.7))' }
   }
+  if (type === 'WatchStreak') {
+    return { ...base, background: 'linear-gradient(rgba(150, 90, 20, 0.6), rgba(110, 60, 10, 0.7))' }
+  }
   return { ...base, background: 'linear-gradient(rgba(70, 70, 70, 0.6), rgba(50, 50, 50, 0.7))' }
 })
 </script>

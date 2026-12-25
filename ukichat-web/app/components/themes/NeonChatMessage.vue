@@ -25,6 +25,7 @@ const eventTag = computed(() => {
   const m = props.message
   if (m.donationAmount) return m.donationAmount
   if (m.bits != null) return t('chat.bits', [m.bits])
+  if (m.watchStreakCount != null) return t('chat.watchStreak', [m.watchStreakCount])
   if (m.rewardTitle) return m.rewardTitle
   return ''
 })
@@ -46,7 +47,7 @@ const boxStyle = computed(() => {
   } else if (type === 'Notification' || type === 'Raid') {
     base.border = '1px solid #f0f'
     base.boxShadow = '0 0 8px rgba(255,0,255,0.6), inset 0 0 6px rgba(255,0,255,0.15)'
-  } else if (type === 'Subscription' || type === 'Cheer') {
+  } else if (type === 'Subscription' || type === 'Cheer' || type === 'WatchStreak') {
     base.border = '1px solid #b300ff'
     base.boxShadow = '0 0 8px rgba(179,0,255,0.6), inset 0 0 6px rgba(179,0,255,0.15)'
   } else if (variant.value === 'event') {

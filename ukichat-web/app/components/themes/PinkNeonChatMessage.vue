@@ -27,7 +27,7 @@ const accent = computed(() => {
     return { border: '#ff8a5c', glow: '255,138,92', text: '#ffc9a3' }
   if (variant === 'mention')
     return { border: '#ff4d7a', glow: '255,77,122', text: '#ff9aae' }
-  if (type === 'ChannelPointsRedemption' || type === 'Subscription' || type === 'Cheer')
+  if (type === 'ChannelPointsRedemption' || type === 'Subscription' || type === 'Cheer' || type === 'WatchStreak')
     return { border: '#c14dff', glow: '193,77,255', text: '#dcb0ff' }
   if (variant === 'event')
     return { border: '#ff2e9f', glow: '255,46,159', text: '#ffa3d5' }

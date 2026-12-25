@@ -71,6 +71,7 @@ const typeWeights: { type: MessageType; weight: number }[] = [
   { type: 'Subscription', weight: 5 },
   { type: 'Raid', weight: 4 },
   { type: 'Cheer', weight: 4 },
+  { type: 'WatchStreak', weight: 4 },
   { type: 'ChannelPointsRedemption', weight: 4 },
 ]
 
@@ -116,6 +117,9 @@ export function createSampleMessage(): ChatMessage {
     msg.donationAmount = `${pick([100, 250, 500, 1000])} ₽`
   } else if (type === 'Cheer') {
     msg.bits = pick([100, 500, 1000, 5000])
+  } else if (type === 'WatchStreak') {
+    msg.watchStreakCount = pick([3, 5, 7, 10, 15])
+    msg.watchStreakReward = pick([300, 350, 400, 450])
   } else if (type === 'ChannelPointsRedemption') {
     msg.rewardTitle = pick(['Выделить сообщение', 'Сменить трек', 'Привет на стриме'])
     msg.rewardCost = pick([500, 1000, 2000])

@@ -50,6 +50,12 @@ public interface ITwitchApiService
     Task CreateChannelPointsRedemptionSubscriptionAsync(string broadcasterId, string sessionId, string accessToken);
 
     /// <summary>
+    /// Создаёт EventSub-подписку channel.chat.notification (v1) через WebSocket-сессию.
+    /// Требует scope user:read:chat; работает на любом канале (broadcasterId может отличаться от userId).
+    /// </summary>
+    Task CreateChannelChatNotificationSubscriptionAsync(string broadcasterId, string userId, string sessionId, string accessToken);
+
+    /// <summary>
     /// Обменивает authorization code на access/refresh токены пользователя.
     /// </summary>
     Task<AuthCodeResponse> ExchangeCodeForTokensAsync(string code, string clientId, string clientSecret, string redirectUri);

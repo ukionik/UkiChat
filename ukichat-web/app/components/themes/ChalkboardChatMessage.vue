@@ -23,7 +23,7 @@ const chalk = computed(() => {
   const variant = messageVariant(type)
   if (type === 'Notification' || type === 'Raid') return '#ffd08a'
   if (variant === 'mention') return '#ff9f9f'
-  if (type === 'ChannelPointsRedemption' || type === 'Subscription' || type === 'Cheer') return '#d5b3ff'
+  if (type === 'ChannelPointsRedemption' || type === 'Subscription' || type === 'Cheer' || type === 'WatchStreak') return '#d5b3ff'
   if (variant === 'event') return '#b6f2a8'
   return '#f2f0e6'
 })

@@ -15,9 +15,10 @@ public class TwitchAuthService : ITwitchAuthService
 
     // channel:read:redemptions — названия кастомных наград (channel points).
     // chat:read — подключение к IRC. Отдельного «токена чат-бота» больше нет: чат ездит на
-    // токене авторизованного пользователя, поэтому scope запрашиваем сразу оба.
+    // токене авторизованного пользователя.
+    // user:read:chat — EventSub-уведомления чата (channel.chat.notification, включая watch streak).
     // При изменении списка старые токены становятся недостаточными — см. HasRequiredScopes.
-    public static readonly string[] RequiredScopes = ["channel:read:redemptions", "chat:read"];
+    public static readonly string[] RequiredScopes = ["channel:read:redemptions", "chat:read", "user:read:chat"];
 
     private static readonly string Scopes = string.Join(' ', RequiredScopes);
 

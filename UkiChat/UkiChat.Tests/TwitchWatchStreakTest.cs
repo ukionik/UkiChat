@@ -1,108 +1,172 @@
-using UkiChat.Model.Twitch;
+using System.Collections.Generic;
+using TwitchLib.EventSub.Core.Models.Chat;
+using TwitchLib.EventSub.Core.SubscriptionTypes.Channel;
+using UkiChat.Model.Chat;
+using UkiChat.Services;
 using Xunit;
+using EventSubChatMessage = TwitchLib.EventSub.Core.Models.Chat.ChatMessage;
 
 namespace UkiChat.Tests;
 
 /// <summary>
-///     Разбор watch streak из сырой IRC-строки. TwitchLib этот USERNOTICE не обрабатывает,
-///     поэтому парсер наш и полностью на нашей ответственности.
+///     Сборка сообщения серии просмотров из EventSub channel.chat.notification (notice_type = watch_streak),
+///     включая пользовательский текст с эмоутами и ссылками, а также проверку нужных OAuth-скоупов.
 /// </summary>
 public class TwitchWatchStreakTest
 {
-    private const string ValidRawIrc =
-        @"@badge-info=;badges=;color=#FF0000;display-name=TestUser;msg-id=viewermilestone;" +
-        @"msg-param-category=watch-streak;msg-param-value=7;msg-param-copoReward=350;" +
-        @"system-msg=Watched\s7\sconsecutive\sstreams! :tmi.twitch.tv USERNOTICE #channel";
+    private static ChannelChatNotification CreateNotification(
+        int streakCount = 7,
+        int pointsAwarded = 350,
+        string userName = "TestUser",
+        string userLogin = "testuser",
+        string color = "#FF0000",
+        string messageId = "msg-123",
+        EventSubChatMessage? message = null) =>
+        new()
+        {
+            ChatterUserName = userName,
+            ChatterUserLogin = userLogin,
+            Color = color,
+            MessageId = messageId,
+            NoticeType = "watch_streak",
+            WatchStreak = new WatchStreak
+            {
+                StreakCount = streakCount,
+                ChannelPointsAwarded = pointsAwarded
+            },
+            Message = message!
+        };
 
     [Fact]
-    public void ParseFromRawIrc_ValidWatchStreak_ParsesAllFields()
+    public void FromTwitchWatchStreak_WithUserMessageAndEmotes_ParsesAllParts()
     {
-        var streak = TwitchWatchStreak.ParseFromRawIrc(ValidRawIrc);
+        var notification = CreateNotification(
+            message: new EventSubChatMessage
+            {
+                Text = "Привет Kappa catJAM https://twitch.tv/ukionik",
+                Fragments =
+                [
+                    new ChatMessageFragment { Type = "text", Text = "Привет " },
+                    new ChatMessageFragment
+                    {
+                        Type = "emote",
+                        Text = "Kappa",
+                        Emote = new ChatEmote { Id = "25" }
+                    },
+                    new ChatMessageFragment { Type = "text", Text = " catJAM https://twitch.tv/ukionik" }
+                ]
+            });
 
-        Assert.NotNull(streak);
-        Assert.Equal("TestUser", streak.DisplayName);
-        Assert.Equal("#FF0000", streak.HexColor);
-        Assert.Equal(7, streak.StreakCount);
-        Assert.Equal(350, streak.CopoReward);
-        // \s в теге — это пробел (IRCv3), парсер обязан его развернуть.
-        Assert.Equal("Watched 7 consecutive streams!", streak.SystemMessage);
+        var thirdPartyEmotes = new Dictionary<string, string>
+        {
+            ["catJAM"] = "https://cdn.7tv.app/emote/catjam/4x.webp"
+        };
+        List<string> badges = ["https://cdn/sub.png"];
+
+        var msg = UkiChatMessage.FromTwitchWatchStreak(notification, badges, thirdPartyEmotes);
+
+        Assert.Equal(ChatPlatform.Twitch, msg.Platform);
+        Assert.Equal(UkiChatMessageType.WatchStreak, msg.MessageType);
+        Assert.Equal("TestUser", msg.DisplayName);
+        Assert.Equal("#FF0000", msg.DisplayNameColor);
+        Assert.Equal("msg-123", msg.Id);
+        Assert.Equal(badges, msg.Badges);
+        Assert.Equal(7, msg.WatchStreakCount);
+        Assert.Equal(350, msg.WatchStreakReward);
+
+        Assert.Equal(6, msg.MessageParts.Count);
+        Assert.Equal(new UkiChatMessagePart(UkiChatMessagePartType.Text, "Привет "), msg.MessageParts[0]);
+        Assert.Equal(
+            new UkiChatMessagePart(UkiChatMessagePartType.Emote, "https://static-cdn.jtvnw.net/emoticons/v2/25/default/dark/3.0"),
+            msg.MessageParts[1]);
+        Assert.Equal(new UkiChatMessagePart(UkiChatMessagePartType.Text, " "), msg.MessageParts[2]);
+        Assert.Equal(new UkiChatMessagePart(UkiChatMessagePartType.Emote, "https://cdn.7tv.app/emote/catjam/4x.webp"), msg.MessageParts[3]);
+        Assert.Equal(new UkiChatMessagePart(UkiChatMessagePartType.Text, " "), msg.MessageParts[4]);
+        Assert.Equal(new UkiChatMessagePart(UkiChatMessagePartType.Link, "https://twitch.tv/ukionik"), msg.MessageParts[5]);
     }
 
     [Fact]
-    public void ParseFromRawIrc_OrdinaryMessage_ReturnsNull()
+    public void FromTwitchWatchStreak_WithoutUserMessage_HasEmptyMessageParts()
     {
-        const string privmsg =
-            "@display-name=TestUser;color=#FF0000 :user!user@user.tmi.twitch.tv PRIVMSG #channel :привет";
+        var notification = CreateNotification(message: new EventSubChatMessage
+        {
+            Text = "",
+            Fragments = []
+        });
 
-        Assert.Null(TwitchWatchStreak.ParseFromRawIrc(privmsg));
+        var msg = UkiChatMessage.FromTwitchWatchStreak(notification, []);
+
+        Assert.Equal(UkiChatMessageType.WatchStreak, msg.MessageType);
+        Assert.Equal(7, msg.WatchStreakCount);
+        Assert.Empty(msg.MessageParts);
     }
 
     [Fact]
-    public void ParseFromRawIrc_OtherMilestoneCategory_ReturnsNull()
+    public void FromTwitchWatchStreak_WhitespaceOnlyUserMessage_HasEmptyMessageParts()
     {
-        var raw = ValidRawIrc.Replace("msg-param-category=watch-streak", "msg-param-category=something-else");
+        var notification = CreateNotification(message: new EventSubChatMessage
+        {
+            Text = "   ",
+            Fragments = [new ChatMessageFragment { Type = "text", Text = "   " }]
+        });
 
-        Assert.Null(TwitchWatchStreak.ParseFromRawIrc(raw));
+        var msg = UkiChatMessage.FromTwitchWatchStreak(notification, []);
+
+        Assert.Empty(msg.MessageParts);
     }
 
     [Fact]
-    public void ParseFromRawIrc_OtherMsgId_ReturnsNull()
+    public void FromTwitchWatchStreak_NullMessage_HasEmptyMessageParts()
     {
-        var raw = ValidRawIrc.Replace("msg-id=viewermilestone", "msg-id=sub");
+        var notification = CreateNotification(message: null);
 
-        Assert.Null(TwitchWatchStreak.ParseFromRawIrc(raw));
+        var msg = UkiChatMessage.FromTwitchWatchStreak(notification, []);
+
+        Assert.Empty(msg.MessageParts);
     }
 
     [Fact]
-    public void ParseFromRawIrc_MissingStreakValue_ReturnsNull()
+    public void FromTwitchWatchStreak_TextWithoutFragments_FallsBackToText()
     {
-        // Без msg-param-value показывать нечего — сообщение отбрасывается целиком.
-        var raw = ValidRawIrc.Replace("msg-param-value=7;", "");
+        var notification = CreateNotification(message: new EventSubChatMessage
+        {
+            Text = "Спасибо за стрим!",
+            Fragments = []
+        });
 
-        Assert.Null(TwitchWatchStreak.ParseFromRawIrc(raw));
+        var msg = UkiChatMessage.FromTwitchWatchStreak(notification, []);
+
+        var part = Assert.Single(msg.MessageParts);
+        Assert.Equal(new UkiChatMessagePart(UkiChatMessagePartType.Text, "Спасибо за стрим!"), part);
     }
 
     [Fact]
-    public void ParseFromRawIrc_NonNumericStreakValue_ReturnsNull()
+    public void FromTwitchWatchStreak_ZeroReward_SetsRewardNull()
     {
-        var raw = ValidRawIrc.Replace("msg-param-value=7;", "msg-param-value=abc;");
+        var notification = CreateNotification(pointsAwarded: 0);
 
-        Assert.Null(TwitchWatchStreak.ParseFromRawIrc(raw));
+        var msg = UkiChatMessage.FromTwitchWatchStreak(notification, []);
+
+        Assert.Equal(7, msg.WatchStreakCount);
+        Assert.Null(msg.WatchStreakReward);
     }
 
     [Fact]
-    public void ParseFromRawIrc_MissingCopoReward_DefaultsToZero()
+    public void FromTwitchWatchStreak_EmptyDisplayNameAndMessageId_UsesFallbacks()
     {
-        // Награда необязательна — в отличие от streakCount, её отсутствие не отменяет событие.
-        var raw = ValidRawIrc.Replace("msg-param-copoReward=350;", "");
+        var notification = CreateNotification(userName: "", userLogin: "fallback_login", color: "", messageId: "");
 
-        var streak = TwitchWatchStreak.ParseFromRawIrc(raw);
+        var msg = UkiChatMessage.FromTwitchWatchStreak(notification, []);
 
-        Assert.NotNull(streak);
-        Assert.Equal(0, streak.CopoReward);
-        Assert.Equal(7, streak.StreakCount);
+        Assert.Equal("fallback_login", msg.DisplayName);
+        Assert.False(string.IsNullOrEmpty(msg.DisplayNameColor));
+        Assert.False(string.IsNullOrEmpty(msg.Id));
     }
 
     [Fact]
-    public void ParseFromRawIrc_MissingOptionalTags_UsesEmptyStrings()
+    public void HasRequiredScopes_RequiresUserReadChat()
     {
-        var raw = ValidRawIrc
-            .Replace("display-name=TestUser;", "")
-            .Replace("color=#FF0000;", "");
-
-        var streak = TwitchWatchStreak.ParseFromRawIrc(raw);
-
-        Assert.NotNull(streak);
-        Assert.Equal("", streak.DisplayName);
-        Assert.Equal("", streak.HexColor);
-    }
-
-    [Fact]
-    public void ParseFromRawIrc_WithoutTagPrefix_ReturnsNull()
-    {
-        // Строка без '@' не содержит тегов: msg-param-value не найдётся → null.
-        var raw = ValidRawIrc.TrimStart('@');
-
-        Assert.Null(TwitchWatchStreak.ParseFromRawIrc(raw));
+        Assert.False(TwitchAuthService.HasRequiredScopes(["channel:read:redemptions", "chat:read"]));
+        Assert.True(TwitchAuthService.HasRequiredScopes(["channel:read:redemptions", "chat:read", "user:read:chat"]));
     }
 }

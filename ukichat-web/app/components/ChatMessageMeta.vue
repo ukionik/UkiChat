@@ -11,6 +11,7 @@ const props = withDefaults(defineProps<{
   rewardClass?: string
   donoClass?: string
   bitsClass?: string
+  streakClass?: string
   replyClass?: string
   // Нижний отступ строк (для «карточных» тем, где блоки разнесены).
   withMargin?: boolean
@@ -21,6 +22,7 @@ const props = withDefaults(defineProps<{
   rewardClass: 'text-purple-400',
   donoClass: 'text-green-400',
   bitsClass: 'text-cyan-400',
+  streakClass: 'text-amber-400',
   replyClass: 'text-gray-400',
   withMargin: false,
   showReplyText: true,
@@ -49,6 +51,13 @@ const rowStyle = computed(() => ({ fontSize: fontSize.value, marginBottom: margi
   <div v-if="message.bits != null" class="flex items-center gap-1 truncate" :class="bitsClass" :style="rowStyle">
     <img src="/images/bits.svg" alt="bits" class="shrink-0" :style="{ height: '1em', width: '1em' }">
     <span class="truncate font-semibold">{{ t('chat.bits', [message.bits]) }}</span>
+  </div>
+
+  <!-- Серия просмотров -->
+  <div v-if="message.watchStreakCount != null" class="flex items-center gap-1 truncate" :class="streakClass" :style="rowStyle">
+    <img src="/images/watch-streak.svg" alt="watch streak" class="shrink-0" :style="{ height: '1em', width: '1em' }">
+    <span class="truncate font-semibold">{{ t('chat.watchStreak', [message.watchStreakCount]) }}</span>
+    <span v-if="message.watchStreakReward" class="shrink-0 opacity-75">· +{{ message.watchStreakReward }}</span>
   </div>
 
   <!-- Ответ на сообщение -->

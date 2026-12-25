@@ -24,7 +24,7 @@ const accent = computed(() => {
   const variant = messageVariant(type)
   if (type === 'Notification' || type === 'Raid') return '#b45309'
   if (variant === 'mention') return '#b91c1c'
-  if (type === 'ChannelPointsRedemption' || type === 'Subscription' || type === 'Cheer') return '#7e22ce'
+  if (type === 'ChannelPointsRedemption' || type === 'Subscription' || type === 'Cheer' || type === 'WatchStreak') return '#7e22ce'
   if (variant === 'event') return '#15803d'
   return '#22201c'
 })

@@ -11,5 +11,6 @@ public enum UkiChatMessageType
     Donation,
     Subscription,
     Raid,
-    Cheer
+    Cheer,
+    WatchStreak
 }

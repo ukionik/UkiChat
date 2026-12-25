@@ -34,7 +34,7 @@ const boxStyle = computed(() => {
   const variant = messageVariant(type)
   if (type === 'Notification' || type === 'Raid') base.background = '#ffe6c2'
   else if (variant === 'mention') base.background = '#ffd9d9'
-  else if (type === 'ChannelPointsRedemption' || type === 'Subscription' || type === 'Cheer') base.background = '#eddcff'
+  else if (type === 'ChannelPointsRedemption' || type === 'Subscription' || type === 'Cheer' || type === 'WatchStreak') base.background = '#eddcff'
   else if (variant === 'event') base.background = '#d9ffe1'
   return base
 })

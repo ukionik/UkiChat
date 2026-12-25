@@ -320,16 +320,6 @@ public class TwitchChatService : ITwitchChatService
                 UkiChatMessage.FromTwitchEvent(r.MsgParamDisplayName, r.HexColor, text, UkiChatMessageType.Raid));
         };
 
-        // Watch streak — Twitch шлёт как USERNOTICE viewermilestone, TwitchLib не обрабатывает нативно
-        client.OnUnaccountedFor += async (_, e) =>
-        {
-            var watchStreak = TwitchWatchStreak.ParseFromRawIrc(e.RawIRC);
-            if (watchStreak == null) return;
-            _logger.LogInformation("Watch streak: {DisplayName} x{StreakCount}",
-                watchStreak.DisplayName, watchStreak.StreakCount);
-            await _signalRService.SendChatMessageAsync(UkiChatMessage.FromTwitchWatchStreak(watchStreak));
-        };
-
         client.OnSendReceiveData += (_, e) =>
         {
             // Только данные АКТУАЛЬНОГО клиента считаются признаком живого соединения: старый,

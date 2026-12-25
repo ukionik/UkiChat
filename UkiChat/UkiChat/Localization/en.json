@@ -75,7 +75,8 @@
   },
   "chat": {
     "messageDeleted": "<message deleted>",
-    "bits": "{0} bits"
+    "bits": "{0} bits",
+    "watchStreak": "Watch streak: {0}"
   },
   "vkvideolive": {
     "offline": "Offline",

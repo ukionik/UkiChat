@@ -75,7 +75,8 @@
   },
   "chat": {
     "messageDeleted": "<сообщение удалено>",
-    "bits": "{0} бит"
+    "bits": "{0} бит",
+    "watchStreak": "Серия просмотров: {0}"
   },
   "vkvideolive": {
     "offline": "Офлайн",

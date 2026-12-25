@@ -24,7 +24,7 @@ const ink = computed(() => {
   const variant = messageVariant(type)
   if (type === 'Notification' || type === 'Raid') return '#b45309'
   if (variant === 'mention') return '#b91c1c'
-  if (type === 'ChannelPointsRedemption' || type === 'Subscription' || type === 'Cheer') return '#6d28d9'
+  if (type === 'ChannelPointsRedemption' || type === 'Subscription' || type === 'Cheer' || type === 'WatchStreak') return '#6d28d9'
   if (variant === 'event') return '#15803d'
   return '#1b3a8a'
 })

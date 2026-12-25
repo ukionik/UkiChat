@@ -4,10 +4,11 @@ using System.Linq;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using TwitchLib.Client.Models;
-using UkiChat.Model.Twitch;
+using TwitchLib.EventSub.Core.SubscriptionTypes.Channel;
 using UkiChat.Model.VkVideoLive;
 using UkiChat.Model.YouTube;
 using UkiChat.Utils;
+using EventSubChatMessage = TwitchLib.EventSub.Core.Models.Chat.ChatMessage;
 
 namespace UkiChat.Model.Chat;
 
@@ -22,7 +23,9 @@ public record UkiChatMessage(ChatPlatform Platform
     , string? RewardTitle = null
     , int? RewardCost = null
     , string? DonationAmount = null
-    , int? Bits = null)
+    , int? Bits = null
+    , int? WatchStreakCount = null
+    , int? WatchStreakReward = null)
 {
     public static UkiChatMessage FromTwitchMessage(ChatMessage twitchMessage, List<string> badgeUrls, Dictionary<string, string>? thirdPartyEmotes = null, string? rewardTitle = null, int? rewardCost = null)
     {
@@ -86,11 +89,74 @@ public record UkiChatMessage(ChatPlatform Platform
             [new UkiChatMessagePart(UkiChatMessagePartType.Text, message)], MessageType: UkiChatMessageType.Notification, Id: Guid.NewGuid().ToString());
     }
 
-    public static UkiChatMessage FromTwitchWatchStreak(TwitchWatchStreak watchStreak)
+    /// <summary>
+    /// Серия просмотров зрителя (EventSub channel.chat.notification, notice_type = watch_streak).
+    /// Содержит счётчик серии, бонусные баллы (если есть) и сообщение зрителя с эмоутами и ссылками.
+    /// </summary>
+    public static UkiChatMessage FromTwitchWatchStreak(
+        ChannelChatNotification notification,
+        List<string> badgeUrls,
+        Dictionary<string, string>? thirdPartyEmotes = null)
     {
-        var displayNameColor = ColorUtil.GetDisplayNameColor(watchStreak.DisplayName, watchStreak.HexColor);
-        return new UkiChatMessage(ChatPlatform.Twitch, [], watchStreak.DisplayName, displayNameColor,
-            [new UkiChatMessagePart(UkiChatMessagePartType.Text, watchStreak.SystemMessage)], MessageType: UkiChatMessageType.Notification, Id: Guid.NewGuid().ToString());
+        var displayName = !string.IsNullOrEmpty(notification.ChatterUserName)
+            ? notification.ChatterUserName
+            : notification.ChatterUserLogin ?? "";
+        var displayNameColor = ColorUtil.GetDisplayNameColor(displayName, notification.Color ?? "");
+        var messageParts = ParseEventSubMessageParts(notification.Message, thirdPartyEmotes);
+        var id = !string.IsNullOrEmpty(notification.MessageId)
+            ? notification.MessageId
+            : Guid.NewGuid().ToString();
+        var streakCount = notification.WatchStreak?.StreakCount ?? 0;
+        var reward = notification.WatchStreak?.ChannelPointsAwarded is > 0
+            ? notification.WatchStreak.ChannelPointsAwarded
+            : (int?)null;
+
+        return new UkiChatMessage(
+            ChatPlatform.Twitch,
+            badgeUrls,
+            displayName,
+            displayNameColor,
+            messageParts,
+            MessageType: UkiChatMessageType.WatchStreak,
+            Id: id,
+            WatchStreakCount: streakCount,
+            WatchStreakReward: reward);
+    }
+
+    internal static List<UkiChatMessagePart> ParseEventSubMessageParts(
+        EventSubChatMessage? message,
+        Dictionary<string, string>? thirdPartyEmotes = null)
+    {
+        var parts = new List<UkiChatMessagePart>();
+        if (message == null)
+            return parts;
+
+        if (message.Fragments is { Length: > 0 })
+        {
+            foreach (var fragment in message.Fragments)
+            {
+                if (string.Equals(fragment.Type, "emote", StringComparison.OrdinalIgnoreCase) &&
+                    !string.IsNullOrEmpty(fragment.Emote?.Id))
+                {
+                    var emoteUrl = $"https://static-cdn.jtvnw.net/emoticons/v2/{fragment.Emote.Id}/default/dark/3.0";
+                    parts.Add(new UkiChatMessagePart(UkiChatMessagePartType.Emote, emoteUrl));
+                }
+                else if (!string.IsNullOrEmpty(fragment.Text))
+                {
+                    ParseTextWithThirdPartyEmotes(fragment.Text, thirdPartyEmotes, parts);
+                }
+            }
+        }
+        else if (!string.IsNullOrWhiteSpace(message.Text))
+        {
+            ParseTextWithThirdPartyEmotes(message.Text, thirdPartyEmotes, parts);
+        }
+
+        // Если зритель отправил серию без текста (или только пробелы) — не оставляем пустую текстовую часть.
+        if (parts.Count > 0 && parts.All(p => p.Type == UkiChatMessagePartType.Text && string.IsNullOrWhiteSpace(p.Content)))
+            parts.Clear();
+
+        return parts;
     }
 
     public static UkiChatMessage FromVkVideoLiveMessage(VkVideoLiveChatMessage chatMessage)

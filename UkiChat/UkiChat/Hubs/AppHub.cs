@@ -18,6 +18,7 @@ public class AppHub : Hub
     private readonly IDatabaseService _databaseService = ContainerLocator.Container.Resolve<IDatabaseService>();
     private readonly ISignalRService _signalRService = ContainerLocator.Container.Resolve<ISignalRService>();
     private readonly ITwitchChatService _twitchChatService = ContainerLocator.Container.Resolve<ITwitchChatService>();
+    private readonly ITwitchEventSubService _twitchEventSubService = ContainerLocator.Container.Resolve<ITwitchEventSubService>();
     private readonly IVkVideoLiveChatService _vkVideoLiveChatService = ContainerLocator.Container.Resolve<IVkVideoLiveChatService>();
     private readonly IYouTubeChatService _youTubeChatService = ContainerLocator.Container.Resolve<IYouTubeChatService>();
     private readonly IWindowService _windowService = ContainerLocator.Container.Resolve<IWindowService>();
@@ -166,6 +167,7 @@ public class AppHub : Hub
         return Measure($"{nameof(ChangeTwitchChannel)}({newChannel})", async () =>
         {
             await _twitchChatService.ChangeChannelAsync(newChannel);
+            await _twitchEventSubService.RestartAsync();
             await _twitchViewerCountService.PollNowAsync();
         });
     }
