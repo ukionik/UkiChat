@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using UkiChat.Configuration;
+using UkiChat.Model.Chat;
 using UkiChat.Model.Settings;
 
 namespace UkiChat.Services;
@@ -60,6 +61,7 @@ public class TwitchAuthService : ITwitchAuthService
     private readonly IDatabaseService _databaseService;
     private readonly ITwitchApiService _twitchApiService;
     private readonly ISignalRService _signalRService;
+    private readonly ILocalizationService _localizationService;
     private readonly ITwitchChatService _twitchChatService;
     private readonly ITwitchEventSubService _twitchEventSubService;
     private readonly ILogger<TwitchAuthService> _logger;
@@ -72,6 +74,7 @@ public class TwitchAuthService : ITwitchAuthService
         IDatabaseService databaseService,
         ITwitchApiService twitchApiService,
         ISignalRService signalRService,
+        ILocalizationService localizationService,
         ITwitchChatService twitchChatService,
         ITwitchEventSubService twitchEventSubService,
         ILogger<TwitchAuthService> logger)
@@ -80,6 +83,7 @@ public class TwitchAuthService : ITwitchAuthService
         _databaseService = databaseService;
         _twitchApiService = twitchApiService;
         _signalRService = signalRService;
+        _localizationService = localizationService;
         _twitchChatService = twitchChatService;
         _twitchEventSubService = twitchEventSubService;
         _logger = logger;
@@ -138,8 +142,13 @@ public class TwitchAuthService : ITwitchAuthService
                 tokenInfo.Login, tokenInfo.UserId);
 
             if (!HasRequiredScopes(tokenInfo.Scopes))
-                _logger.LogWarning("Выданный токен без части запрошенных scope: {Scopes} — чат не поднимется",
+            {
+                _logger.LogWarning("Выданный токен без части запрошенных scope: {Scopes} — часть функций не заработает",
                     string.Join(' ', tokenInfo.Scopes ?? []));
+                await _signalRService.SendChatMessageAsync(
+                    UkiChatMessage.FromTwitchMessageNotification(
+                        _localizationService.GetString("twitch.authScopeOutdated")));
+            }
 
             // На старте без авторизации API поднимался с пустым токеном (иначе нечем было бы
             // выполнить обмен кода выше). Теперь токен есть — пересоздаём клиент с ним,

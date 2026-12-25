@@ -27,4 +27,11 @@ public interface ITwitchTokenService
     ///     ничего не делает.
     /// </summary>
     void StartAutoRefresh();
+
+    /// <summary>
+    ///     Возвращает true (и сбрасывает флаг), если авторизация Twitch была сброшена из-за
+    ///     устаревших OAuth-скоупов и системное сообщение с просьбой обновить авторизацию
+    ///     уже отправлено в чат.
+    /// </summary>
+    bool ConsumeOutdatedScopesNotice();
 }

@@ -443,7 +443,8 @@ public class TwitchChatService : ITwitchChatService
             _logger.LogError("Реконнект остановлен: рабочего токена Twitch нет, нужна повторная авторизация");
             StartupDiagnostics.LogError("twitch-chat", "Реконнект остановлен — требуется повторная авторизация");
             _intentionalDisconnect = true;
-            await SendChatMessageNotification(_localizationService.GetString("twitch.authRequired"));
+            if (!_twitchTokenService.ConsumeOutdatedScopesNotice())
+                await SendChatMessageNotification(_localizationService.GetString("twitch.authRequired"));
             return false;
         }
 
@@ -516,7 +517,8 @@ public class TwitchChatService : ITwitchChatService
             _logger.LogInformation("ConnectAsync: нет авторизации Twitch — чат не подключаем");
             StartupDiagnostics.Log("twitch-chat", "Нет авторизации — подключение к чату пропущено");
             _channelName = connectionParams.NewChannel;
-            await SendChatMessageNotification(_localizationService.GetString("twitch.authRequired"));
+            if (!_twitchTokenService.ConsumeOutdatedScopesNotice())
+                await SendChatMessageNotification(_localizationService.GetString("twitch.authRequired"));
             return;
         }
 

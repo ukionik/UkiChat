@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging;
 using TwitchLib.Api.Core.Exceptions;
 using UkiChat.Configuration;
 using UkiChat.Diagnostics;
+using UkiChat.Model.Chat;
 
 namespace UkiChat.Services;
 
@@ -28,6 +29,8 @@ public class TwitchTokenService : ITwitchTokenService
     private readonly IDatabaseService _databaseService;
     private readonly ITwitchApiService _twitchApiService;
     private readonly ITwitchEventSubService _twitchEventSubService;
+    private readonly ISignalRService _signalRService;
+    private readonly ILocalizationService _localizationService;
     private readonly ILogger<TwitchTokenService> _logger;
 
     // Обновление сериализовано: на протухшем токене одновременно спотыкаются и чат, и Helix,
@@ -37,17 +40,25 @@ public class TwitchTokenService : ITwitchTokenService
     // Фоновая проверка запускается один раз за сессию.
     private int _autoRefreshStarted;
 
+    // Выставляется, когда авторизация сброшена именно из-за устаревших scopes и в чат уже
+    // ушло системное сообщение — чтобы TwitchChatService не дублировал следом общее authRequired.
+    private int _outdatedScopesNotified;
+
     public TwitchTokenService(
         IDatabaseContext databaseContext,
         IDatabaseService databaseService,
         ITwitchApiService twitchApiService,
         ITwitchEventSubService twitchEventSubService,
+        ISignalRService signalRService,
+        ILocalizationService localizationService,
         ILogger<TwitchTokenService> logger)
     {
         _databaseContext = databaseContext;
         _databaseService = databaseService;
         _twitchApiService = twitchApiService;
         _twitchEventSubService = twitchEventSubService;
+        _signalRService = signalRService;
+        _localizationService = localizationService;
         _logger = logger;
     }
 
@@ -83,6 +94,9 @@ public class TwitchTokenService : ITwitchTokenService
             return;
         _ = Task.Run(AutoRefreshLoopAsync);
     }
+
+    public bool ConsumeOutdatedScopesNotice() =>
+        Interlocked.Exchange(ref _outdatedScopesNotified, 0) == 1;
 
     private async Task AutoRefreshLoopAsync()
     {
@@ -135,9 +149,11 @@ public class TwitchTokenService : ITwitchTokenService
                 _logger.LogWarning("Обновлённому токену Twitch не хватает scope — нужна повторная авторизация");
                 StartupDiagnostics.Log("twitch-token",
                     "Обновлённому токену не хватает scope — требуется повторная авторизация");
-                _databaseService.ClearTwitchUserAuth();
+                await HandleOutdatedScopesAsync();
                 return false;
             }
+
+            Interlocked.Exchange(ref _outdatedScopesNotified, 0);
 
             _databaseService.UpdateTwitchUserTokens(
                 refreshed.AccessToken, refreshed.RefreshToken,
@@ -202,16 +218,18 @@ public class TwitchTokenService : ITwitchTokenService
             }
 
             // Токен может быть валиден и при этом негоден: выдан до того, как приложению
-            // понадобился chat:read. Twitch недостающий scope при refresh не доклеивает —
+            // понадобились новые scopes. Twitch недостающий scope при refresh не доклеивает —
             // спасает только повторная авторизация, поэтому сбрасываем и просим войти заново.
             if (!TwitchAuthService.HasRequiredScopes(tokenInfo.Scopes))
             {
                 _logger.LogWarning("Токену Twitch не хватает scope — нужна повторная авторизация");
                 StartupDiagnostics.Log("twitch-token",
                     "Сохранённому токену не хватает scope — требуется повторная авторизация");
-                _databaseService.ClearTwitchUserAuth();
+                await HandleOutdatedScopesAsync();
                 return TokenCheck.Unusable;
             }
+
+            Interlocked.Exchange(ref _outdatedScopesNotified, 0);
 
             var expiresIn = TimeSpan.FromSeconds(tokenInfo.ExpiresIn);
             if (expiresIn > RefreshBefore)
@@ -229,6 +247,16 @@ public class TwitchTokenService : ITwitchTokenService
             _logger.LogWarning(ex, "Проверка токена Twitch не удалась — считаем токен пригодным");
             return TokenCheck.Ok;
         }
+    }
+
+    private async Task HandleOutdatedScopesAsync()
+    {
+        _databaseService.ClearTwitchUserAuth();
+        Interlocked.Exchange(ref _outdatedScopesNotified, 1);
+        await _signalRService.SendTwitchAuthChanged(_databaseService.GetTwitchAuthStatus());
+        await _signalRService.SendChatMessageAsync(
+            UkiChatMessage.FromTwitchMessageNotification(
+                _localizationService.GetString("twitch.authScopeOutdated")));
     }
 
     /// <summary>
