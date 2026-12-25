@@ -122,17 +122,22 @@ public class TwitchEventSubService : ITwitchEventSubService
         await ReconnectLoopAsync(_client);
     }
 
+    private static readonly TimeSpan InitialReconnectDelay = TimeSpan.FromSeconds(3);
+    private static readonly TimeSpan MaxReconnectDelay = TimeSpan.FromSeconds(30);
+
     /// <summary>
-    ///     Повторяет ReconnectAsync (клиент пересоздаёт WebSocket внутри) до успеха.
+    ///     Повторяет ReconnectAsync (клиент пересоздаёт WebSocket внутри) с нарастающей паузой до успеха.
     ///     Прекращается при остановке сервиса или замене клиента (RestartAsync).
     /// </summary>
     private async Task ReconnectLoopAsync(EventSubWebsocketClient client)
     {
+        var delay = InitialReconnectDelay;
         try
         {
             while (!_stopping && ReferenceEquals(_client, client) && !await client.ReconnectAsync())
             {
-                await Task.Delay(TimeSpan.FromSeconds(3));
+                await Task.Delay(delay);
+                delay = TimeSpan.FromTicks(Math.Min(delay.Ticks * 2, MaxReconnectDelay.Ticks));
             }
         }
         catch (Exception ex)

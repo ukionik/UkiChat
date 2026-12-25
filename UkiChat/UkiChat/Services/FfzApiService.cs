@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Net;
 using System.Net.Http;
 using System.Text.Json;
 using System.Threading.Tasks;
@@ -13,12 +14,16 @@ public class FfzApiService : IFfzApiService
     private readonly HttpClient _httpClient;
     private const string BaseUrl = "https://api.frankerfacez.com/v1/";
 
-    public FfzApiService()
+    public FfzApiService() : this(new DiagnosticHttpHandler("ffz"))
     {
-        _httpClient = new HttpClient(new DiagnosticHttpHandler("ffz"))
+    }
+
+    internal FfzApiService(HttpMessageHandler handler)
+    {
+        _httpClient = new HttpClient(handler)
         {
             BaseAddress = new Uri(BaseUrl),
-            Timeout = TimeSpan.FromSeconds(5)
+            Timeout = TimeSpan.FromSeconds(15)
         };
 
         _httpClient.DefaultRequestHeaders.Add("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36");
@@ -28,66 +33,24 @@ public class FfzApiService : IFfzApiService
 
     public async Task<List<FfzEmote>> GetGlobalEmotesAsync()
     {
-        try
-        {
-            var response = await _httpClient.GetAsync("set/global");
-            response.EnsureSuccessStatusCode();
+        using var response = await _httpClient.GetAsync("set/global");
+        response.EnsureSuccessStatusCode();
 
-            var json = await response.Content.ReadAsStringAsync();
-            var doc = JsonDocument.Parse(json);
+        var json = await response.Content.ReadAsStringAsync();
+        using var doc = JsonDocument.Parse(json);
 
-            var emotes = new List<FfzEmote>();
+        var emotes = new List<FfzEmote>();
 
-            // default_sets содержит ID наборов, которые нужно загрузить
-            if (!doc.RootElement.TryGetProperty("default_sets", out var defaultSets) ||
-                !doc.RootElement.TryGetProperty("sets", out var sets))
-                return emotes;
-
-            foreach (var setId in defaultSets.EnumerateArray())
-            {
-                var setKey = setId.GetRawText();
-                if (!sets.TryGetProperty(setKey, out var set)) continue;
-                if (!set.TryGetProperty("emoticons", out var emoticons)) continue;
-
-                foreach (var emoteElement in emoticons.EnumerateArray())
-                {
-                    var emote = ParseEmote(emoteElement);
-                    if (emote != null)
-                        emotes.Add(emote);
-                }
-            }
-
+        // default_sets содержит ID наборов, которые нужно загрузить
+        if (!doc.RootElement.TryGetProperty("default_sets", out var defaultSets) ||
+            !doc.RootElement.TryGetProperty("sets", out var sets))
             return emotes;
-        }
-        catch (Exception ex)
+
+        foreach (var setId in defaultSets.EnumerateArray())
         {
-            Console.WriteLine($"Error fetching FFZ global emotes: {ex.Message}");
-            return new List<FfzEmote>();
-        }
-    }
-
-    public async Task<List<FfzEmote>> GetChannelEmotesAsync(string twitchBroadcasterId)
-    {
-        try
-        {
-            var response = await _httpClient.GetAsync($"room/id/{twitchBroadcasterId}");
-            response.EnsureSuccessStatusCode();
-
-            var json = await response.Content.ReadAsStringAsync();
-            var doc = JsonDocument.Parse(json);
-
-            var emotes = new List<FfzEmote>();
-
-            if (!doc.RootElement.TryGetProperty("room", out var room) ||
-                !doc.RootElement.TryGetProperty("sets", out var sets))
-                return emotes;
-
-            if (!room.TryGetProperty("set", out var setIdProp))
-                return emotes;
-
-            var setKey = setIdProp.GetRawText();
-            if (!sets.TryGetProperty(setKey, out var set)) return emotes;
-            if (!set.TryGetProperty("emoticons", out var emoticons)) return emotes;
+            var setKey = setId.GetRawText();
+            if (!sets.TryGetProperty(setKey, out var set)) continue;
+            if (!set.TryGetProperty("emoticons", out var emoticons)) continue;
 
             foreach (var emoteElement in emoticons.EnumerateArray())
             {
@@ -95,14 +58,45 @@ public class FfzApiService : IFfzApiService
                 if (emote != null)
                     emotes.Add(emote);
             }
+        }
 
-            return emotes;
-        }
-        catch (Exception ex)
-        {
-            Console.WriteLine($"Error fetching FFZ channel emotes for {twitchBroadcasterId}: {ex.Message}");
+        return emotes;
+    }
+
+    public async Task<List<FfzEmote>> GetChannelEmotesAsync(string twitchBroadcasterId)
+    {
+        using var response = await _httpClient.GetAsync($"room/id/{twitchBroadcasterId}");
+        // 404 — канал не использует FFZ, пустой список валиден. Сетевые ошибки/таймауты/5xx
+        // пробрасываем наверх, чтобы вызывающая сторона сохранила кэш из БД.
+        if (response.StatusCode == HttpStatusCode.NotFound)
             return new List<FfzEmote>();
+
+        response.EnsureSuccessStatusCode();
+
+        var json = await response.Content.ReadAsStringAsync();
+        using var doc = JsonDocument.Parse(json);
+
+        var emotes = new List<FfzEmote>();
+
+        if (!doc.RootElement.TryGetProperty("room", out var room) ||
+            !doc.RootElement.TryGetProperty("sets", out var sets))
+            return emotes;
+
+        if (!room.TryGetProperty("set", out var setIdProp))
+            return emotes;
+
+        var setKey = setIdProp.GetRawText();
+        if (!sets.TryGetProperty(setKey, out var set)) return emotes;
+        if (!set.TryGetProperty("emoticons", out var emoticons)) return emotes;
+
+        foreach (var emoteElement in emoticons.EnumerateArray())
+        {
+            var emote = ParseEmote(emoteElement);
+            if (emote != null)
+                emotes.Add(emote);
         }
+
+        return emotes;
     }
 
     private static FfzEmote? ParseEmote(JsonElement emoteElement)

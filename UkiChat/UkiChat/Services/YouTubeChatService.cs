@@ -164,6 +164,7 @@ public class YouTubeChatService : IYouTubeChatService
     private async Task ReconnectLoopAsync(CancellationTokenSource cts)
     {
         var cancellationToken = cts.Token;
+        string? lastFailureMessage = null;
         try
         {
             while (!cancellationToken.IsCancellationRequested)
@@ -195,8 +196,13 @@ public class YouTubeChatService : IYouTubeChatService
                 }
                 catch (Exception ex)
                 {
-                    // Канал всё ещё не в эфире — продолжаем ждать
-                    StartupDiagnostics.Log("yt-chat", $"Reconnect attempt failed: {ex.Message}");
+                    // Пишем в startup-лог только при смене причины (например, оффлайн → таймаут сети),
+                    // чтобы не забивать лог сотнями одинаковых строк, пока канал не в эфире.
+                    if (ex.Message != lastFailureMessage)
+                    {
+                        lastFailureMessage = ex.Message;
+                        StartupDiagnostics.Log("yt-chat", $"Reconnect attempt failed: {ex.Message}");
+                    }
                 }
             }
         }

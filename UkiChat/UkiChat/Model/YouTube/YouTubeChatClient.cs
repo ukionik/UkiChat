@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Text;
@@ -25,6 +26,13 @@ public class YouTubeChatClient : IDisposable
 
     // YouTube рекомендует timeoutMs (часто 5-10с). Ограничиваем сверху, чтобы чат был отзывчивее.
     private const int MaxPollIntervalMs = 2000;
+
+    // Пауза при ошибках polling растёт экспоненциально (5с -> 10с -> 20с -> 30с) и не обрезается
+    // MaxPollIntervalMs. После серии сбоев подряд сдаёмся и отдаём переподключение сервису,
+    // чтобы заново получить videoId и свежий continuation.
+    internal TimeSpan InitialErrorRetryDelay { get; set; } = TimeSpan.FromSeconds(5);
+    internal TimeSpan MaxErrorRetryDelay { get; set; } = TimeSpan.FromSeconds(30);
+    internal int MaxConsecutivePollErrors { get; set; } = 10;
 
     // Извлечение параметров InnerTube и стартового continuation со страницы live_chat
     private static readonly Regex ApiKeyRegex = new("\"INNERTUBE_API_KEY\":\"([^\"]+)\"", RegexOptions.Compiled);
@@ -86,13 +94,14 @@ public class YouTubeChatClient : IDisposable
     public async Task<string?> ResolveLiveVideoIdAsync(string channel, CancellationToken cancellationToken = default)
     {
         var liveUrl = YouTubeUrls.BuildLiveUrl(channel);
-        _logger.LogInformation("Резолвим live-видео канала: {Url}", liveUrl);
+        _logger.LogDebug("Резолвим live-видео канала: {Url}", liveUrl);
 
         var html = await _httpClient.GetStringAsync(liveUrl, cancellationToken);
         var videoId = CanonicalVideoIdRegex.Match(html).Groups[1].Value;
         if (string.IsNullOrEmpty(videoId))
         {
-            _logger.LogWarning("Не удалось определить live videoId для '{Channel}' (канал не в эфире?)", channel);
+            // Ожидание старта стрима — штатный режим, логируем на Debug, чтобы не заваливать лог.
+            _logger.LogDebug("Не удалось определить live videoId для '{Channel}' (канал не в эфире?)", channel);
             return null;
         }
 
@@ -163,26 +172,57 @@ public class YouTubeChatClient : IDisposable
     /// <summary>Цикл polling: POST get_live_chat, разбор actions, ожидание timeoutMs, новый continuation.</summary>
     private async Task PollLoopAsync(CancellationToken cancellationToken)
     {
+        var consecutiveErrors = 0;
+        var errorDelay = InitialErrorRetryDelay;
+
         while (!cancellationToken.IsCancellationRequested)
         {
-            int timeoutMs;
+            TimeSpan delay;
             try
             {
-                timeoutMs = await PollOnceAsync(cancellationToken);
+                var timeoutMs = await PollOnceAsync(cancellationToken);
+                if (cancellationToken.IsCancellationRequested)
+                    return;
+
+                consecutiveErrors = 0;
+                errorDelay = InitialErrorRetryDelay;
+                delay = TimeSpan.FromMilliseconds(Math.Min(Math.Max(timeoutMs, 0), MaxPollIntervalMs));
             }
-            catch (OperationCanceledException)
+            // Только отмена нашего токена (Disconnect / Dispose). Таймаут HttpClient тоже бросает
+            // TaskCanceledException : OperationCanceledException — без фильтра when он молча
+            // убивал цикл навсегда, не вызывая OnDisconnected.
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
+                return;
+            }
+            catch (HttpRequestException ex) when (ex.StatusCode is HttpStatusCode.BadRequest
+                                                  or HttpStatusCode.Unauthorized
+                                                  or HttpStatusCode.Forbidden
+                                                  or HttpStatusCode.NotFound)
+            {
+                // Continuation или параметры сессии протухли — переподключаемся с нуля.
+                OnError($"Ошибка polling (HTTP {(int)ex.StatusCode}): {ex.Message}", ex);
+                OnDisconnected($"Polling HTTP {(int)ex.StatusCode}");
                 return;
             }
             catch (Exception ex)
             {
+                consecutiveErrors++;
                 OnError($"Ошибка polling: {ex.Message}", ex);
-                timeoutMs = 5000;
+
+                if (consecutiveErrors >= MaxConsecutivePollErrors)
+                {
+                    OnDisconnected($"Too many polling errors ({consecutiveErrors})");
+                    return;
+                }
+
+                delay = errorDelay;
+                errorDelay = TimeSpan.FromTicks(Math.Min(errorDelay.Ticks * 2, MaxErrorRetryDelay.Ticks));
             }
 
             try
             {
-                await Task.Delay(Math.Min(timeoutMs, MaxPollIntervalMs), cancellationToken);
+                await Task.Delay(delay, cancellationToken);
             }
             catch (OperationCanceledException)
             {

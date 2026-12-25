@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Net;
 using System.Net.Http;
 using System.Text.Json;
 using System.Threading.Tasks;
@@ -13,12 +14,16 @@ public class BttvApiService : IBttvApiService
     private readonly HttpClient _httpClient;
     private const string BaseUrl = "https://api.betterttv.net/3/";
 
-    public BttvApiService()
+    public BttvApiService() : this(new DiagnosticHttpHandler("bttv"))
     {
-        _httpClient = new HttpClient(new DiagnosticHttpHandler("bttv"))
+    }
+
+    internal BttvApiService(HttpMessageHandler handler)
+    {
+        _httpClient = new HttpClient(handler)
         {
             BaseAddress = new Uri(BaseUrl),
-            Timeout = TimeSpan.FromSeconds(5)
+            Timeout = TimeSpan.FromSeconds(15)
         };
 
         _httpClient.DefaultRequestHeaders.Add("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36");
@@ -28,69 +33,58 @@ public class BttvApiService : IBttvApiService
 
     public async Task<List<BttvEmote>> GetGlobalEmotesAsync()
     {
-        try
+        using var response = await _httpClient.GetAsync("cached/emotes/global");
+        response.EnsureSuccessStatusCode();
+
+        var json = await response.Content.ReadAsStringAsync();
+        using var doc = JsonDocument.Parse(json);
+
+        var emotes = new List<BttvEmote>();
+
+        // Глобальный ответ — массив эмоутов
+        foreach (var emoteElement in doc.RootElement.EnumerateArray())
         {
-            var response = await _httpClient.GetAsync("cached/emotes/global");
-            response.EnsureSuccessStatusCode();
+            var emote = ParseEmote(emoteElement);
+            if (emote != null)
+                emotes.Add(emote);
+        }
 
-            var json = await response.Content.ReadAsStringAsync();
-            var doc = JsonDocument.Parse(json);
+        return emotes;
+    }
 
-            var emotes = new List<BttvEmote>();
+    public async Task<List<BttvEmote>> GetChannelEmotesAsync(string twitchBroadcasterId)
+    {
+        using var response = await _httpClient.GetAsync($"cached/users/twitch/{twitchBroadcasterId}");
+        // 404 — канал не использует BTTV, пустой список валиден. Сетевые ошибки/таймауты/5xx
+        // пробрасываем наверх, чтобы вызывающая сторона сохранила кэш из БД.
+        if (response.StatusCode == HttpStatusCode.NotFound)
+            return new List<BttvEmote>();
 
-            // Глобальный ответ — массив эмоутов
-            foreach (var emoteElement in doc.RootElement.EnumerateArray())
+        response.EnsureSuccessStatusCode();
+
+        var json = await response.Content.ReadAsStringAsync();
+        using var doc = JsonDocument.Parse(json);
+
+        var emotes = new List<BttvEmote>();
+
+        // Объединяем channelEmotes и sharedEmotes
+        if (doc.RootElement.TryGetProperty("channelEmotes", out var channelEmotes))
+            foreach (var emoteElement in channelEmotes.EnumerateArray())
             {
                 var emote = ParseEmote(emoteElement);
                 if (emote != null)
                     emotes.Add(emote);
             }
 
-            return emotes;
-        }
-        catch (Exception ex)
-        {
-            Console.WriteLine($"Error fetching BTTV global emotes: {ex.Message}");
-            return new List<BttvEmote>();
-        }
-    }
+        if (doc.RootElement.TryGetProperty("sharedEmotes", out var sharedEmotes))
+            foreach (var emoteElement in sharedEmotes.EnumerateArray())
+            {
+                var emote = ParseEmote(emoteElement);
+                if (emote != null)
+                    emotes.Add(emote);
+            }
 
-    public async Task<List<BttvEmote>> GetChannelEmotesAsync(string twitchBroadcasterId)
-    {
-        try
-        {
-            var response = await _httpClient.GetAsync($"cached/users/twitch/{twitchBroadcasterId}");
-            response.EnsureSuccessStatusCode();
-
-            var json = await response.Content.ReadAsStringAsync();
-            var doc = JsonDocument.Parse(json);
-
-            var emotes = new List<BttvEmote>();
-
-            // Объединяем channelEmotes и sharedEmotes
-            if (doc.RootElement.TryGetProperty("channelEmotes", out var channelEmotes))
-                foreach (var emoteElement in channelEmotes.EnumerateArray())
-                {
-                    var emote = ParseEmote(emoteElement);
-                    if (emote != null)
-                        emotes.Add(emote);
-                }
-
-            if (doc.RootElement.TryGetProperty("sharedEmotes", out var sharedEmotes))
-                foreach (var emoteElement in sharedEmotes.EnumerateArray())
-                {
-                    var emote = ParseEmote(emoteElement);
-                    if (emote != null)
-                        emotes.Add(emote);
-                }
-
-            return emotes;
-        }
-        catch (Exception ex)
-        {
-            Console.WriteLine($"Error fetching BTTV channel emotes for {twitchBroadcasterId}: {ex.Message}");
-            return new List<BttvEmote>();
-        }
+        return emotes;
     }
 
     private static BttvEmote? ParseEmote(JsonElement emoteElement)

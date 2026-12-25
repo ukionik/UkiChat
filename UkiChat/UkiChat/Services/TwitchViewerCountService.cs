@@ -12,6 +12,7 @@ public class TwitchViewerCountService : ITwitchViewerCountService
     private readonly IDatabaseContext _databaseContext;
     private readonly IEventAggregator _eventAggregator;
     private readonly ITwitchApiService _twitchApiService;
+    private int _started;
 
     public TwitchViewerCountService(
         IDatabaseContext databaseContext,
@@ -25,6 +26,8 @@ public class TwitchViewerCountService : ITwitchViewerCountService
 
     public void Start()
     {
+        if (Interlocked.Exchange(ref _started, 1) != 0)
+            return;
         _ = RunAsync();
     }
 
@@ -53,23 +56,15 @@ public class TwitchViewerCountService : ITwitchViewerCountService
                 return;
             }
 
-            // Helix ходит токеном авторизованного пользователя; без авторизации счётчик молчит.
+            // Helix ходит токеном авторизованного пользователя; клиент инициализируется и обновляется
+            // централизованно в AppInitializationService / TwitchTokenService / TwitchAuthService.
             if (string.IsNullOrEmpty(settings.ApiClientId) || string.IsNullOrEmpty(settings.UserAccessToken))
                 return;
 
-            await _twitchApiService.InitializeAsync(settings.ApiClientId, settings.UserAccessToken);
-            var viewerCount = await _twitchApiService.GetViewerCountAsync(settings.Channel);
+            var (viewerCount, startedAt) = await _twitchApiService.GetStreamInfoAsync(settings.Channel);
             _eventAggregator.GetEvent<TwitchViewerCountUpdatedEvent>().Publish(viewerCount);
-
-            if (settings.ShowStreamUptime)
-            {
-                var startedAt = await _twitchApiService.GetStreamStartedAtAsync(settings.Channel);
-                _eventAggregator.GetEvent<TwitchStreamStartedAtUpdatedEvent>().Publish(startedAt);
-            }
-            else
-            {
-                _eventAggregator.GetEvent<TwitchStreamStartedAtUpdatedEvent>().Publish(null);
-            }
+            _eventAggregator.GetEvent<TwitchStreamStartedAtUpdatedEvent>().Publish(
+                settings.ShowStreamUptime ? startedAt : null);
         }
         catch (Exception)
         {

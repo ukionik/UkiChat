@@ -19,6 +19,7 @@ public class AppInitializationService(
     ITwitchApiService twitchApiService,
     ITwitchTokenService twitchTokenService,
     ITwitchEventSubService twitchEventSubService,
+    ITwitchViewerCountService twitchViewerCountService,
     IVkVideoLiveChatService vkVideoLiveChatService,
     IVkVideoLiveApiService vkVideoLiveApiService,
     IYouTubeChatService youTubeChatService,
@@ -124,10 +125,13 @@ public class AppInitializationService(
 
         if (!apiReady)
         {
-            // API догоняем в фоне; вместе с ним доедут значки, награды и EventSub.
+            // API догоняем в фоне; вместе с ним доедут значки, награды, счётчик зрителей и EventSub.
             StartTwitchApiRetryLoop();
             return;
         }
+
+        // Запускаем счётчик зрителей Twitch строго после валидации/обновления OAuth-токена.
+        twitchViewerCountService.Start();
 
         // Поднимаем EventSub для наград без текста (если пользователь авторизован)
         using (StartupDiagnostics.Measure("app-init", "  Twitch EventSub StartAsync"))
@@ -177,6 +181,7 @@ public class AppInitializationService(
             StartupDiagnostics.Log("app-init", $"[Twitch] API поднялся с попытки {attempt}, догружаем данные");
             try
             {
+                twitchViewerCountService.Start();
                 await twitchChatService.LoadGlobalDataAsync();
                 await twitchChatService.LoadChannelDataAsync();
                 await twitchEventSubService.StartAsync();

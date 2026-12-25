@@ -1,6 +1,9 @@
 ﻿{
   "app": {
     "startupErrorTitle": "UkiChat failed to start",
+    "alreadyRunningTitle": "UkiChat is already running",
+    "alreadyRunning": "Another instance of UkiChat is already running. Close it before starting the app again.",
+    "startupFailed": "An error occurred while starting the application. See the log file in the logs folder for details.",
     "portBusy": "Port 5000 is in use by another process — UkiChat is most likely already running. Close it and try again.",
     "serverStartFailed": "Could not start the application's internal server. See the log file in the logs folder next to the program for details."
   },

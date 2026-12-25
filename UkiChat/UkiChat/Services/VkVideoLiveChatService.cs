@@ -1,4 +1,6 @@
 ﻿using System;
+using System.Net;
+using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
@@ -12,6 +14,10 @@ namespace UkiChat.Services;
 
 public class VkVideoLiveChatService : IVkVideoLiveChatService
 {
+    // Нарастающая пауза между попытками реконнекта: 5 -> 10 -> 20 -> 40 -> 60с.
+    private static readonly TimeSpan InitialReconnectDelay = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan MaxReconnectDelay = TimeSpan.FromSeconds(60);
+
     private readonly VkVideoLiveChatClient _chatClient;
     private readonly IDatabaseContext _databaseContext;
     private readonly IDatabaseService _databaseService;
@@ -230,19 +236,20 @@ public class VkVideoLiveChatService : IVkVideoLiveChatService
     }
 
     /// <summary>
-    ///     Цикл переподключения с фиксированным интервалом 5с.
-    ///     Перед каждой попыткой запрашивает свежий WS-токен через API.
+    ///     Цикл переподключения с экспоненциальной паузой (5с → 10с → 20с → 40с → 60с).
+    ///     Перед каждой попыткой запрашивает свежий WS-токен (при 401 обновляет и API-токен).
     /// </summary>
     private async Task ReconnectLoopAsync(CancellationTokenSource cts)
     {
         var cancellationToken = cts.Token;
+        var delay = InitialReconnectDelay;
         try
         {
             while (!cancellationToken.IsCancellationRequested)
             {
                 try
                 {
-                    await Task.Delay(TimeSpan.FromSeconds(5), cancellationToken);
+                    await Task.Delay(delay, cancellationToken);
                 }
                 catch (OperationCanceledException)
                 {
@@ -260,10 +267,25 @@ public class VkVideoLiveChatService : IVkVideoLiveChatService
                         return;
                     }
 
-                    // Получаем свежий WS-токен (старый мог истечь)
-                    var wsTokenResponse = await _vkVideoLiveApiService.GetWebSocketTokenAsync(settings.ApiAccessToken);
+                    // Получаем свежий WS-токен (старый мог истечь); при 401 обновляем сам API-токен.
+                    var apiAccessToken = settings.ApiAccessToken;
+                    VkVideoLiveWebSocketTokenResponse wsTokenResponse;
+                    try
+                    {
+                        wsTokenResponse = await _vkVideoLiveApiService.GetWebSocketTokenAsync(apiAccessToken);
+                    }
+                    catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.Unauthorized
+                                                          && !string.IsNullOrEmpty(settings.ApiClientId)
+                                                          && !string.IsNullOrEmpty(settings.ApiClientSecret))
+                    {
+                        var refreshed = await _vkVideoLiveApiService.GetAccessTokenAsync(
+                            settings.ApiClientId, settings.ApiClientSecret);
+                        apiAccessToken = refreshed.AccessToken;
+                        wsTokenResponse = await _vkVideoLiveApiService.GetWebSocketTokenAsync(apiAccessToken);
+                    }
+
                     var wsToken = wsTokenResponse.Data.Token;
-                    _databaseService.UpdateVkVideoLiveTokens(settings.ApiAccessToken, wsToken);
+                    _databaseService.UpdateVkVideoLiveTokens(apiAccessToken, wsToken);
 
                     await _chatClient.ConnectAsync(wsToken, _channelId, _channelName);
                     Console.WriteLine("[VkVideoLive] Переподключение успешно");
@@ -278,7 +300,8 @@ public class VkVideoLiveChatService : IVkVideoLiveChatService
                 }
                 catch (Exception ex)
                 {
-                    Console.WriteLine($"[VkVideoLive] Ошибка переподключения: {ex.Message}");
+                    Console.WriteLine($"[VkVideoLive] Ошибка переподключения (следующая попытка через {delay.TotalSeconds:F0}с): {ex.Message}");
+                    delay = TimeSpan.FromTicks(Math.Min(delay.Ticks * 2, MaxReconnectDelay.Ticks));
                 }
             }
         }

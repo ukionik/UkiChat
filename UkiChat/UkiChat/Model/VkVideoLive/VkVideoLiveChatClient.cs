@@ -48,10 +48,7 @@ public class VkVideoLiveChatClient : IDisposable
     {
         try
         {
-            // Очищаем предыдущее соединение (актуально при переподключении)
-            if (_webSocket != null)
-                OnDisconnected("Channel changed");
-
+            // Тихо очищаем предыдущее соединение (без OnDisconnected — при реконнекте разрыв уже сообщался).
             _cancellationTokenSource?.Cancel();
             _cancellationTokenSource?.Dispose();
             _webSocket?.Dispose();
@@ -174,6 +171,8 @@ public class VkVideoLiveChatClient : IDisposable
         {
             _logger.LogError(ex, "Ошибка получения сообщений");
             OnError($"Ошибка получения сообщений: {ex.Message}", ex);
+            // Неожиданный обрыв цикла приёма — сигналим о разрыве, чтобы запустился реконнект.
+            OnDisconnected($"Receive loop error: {ex.Message}");
         }
     }
 

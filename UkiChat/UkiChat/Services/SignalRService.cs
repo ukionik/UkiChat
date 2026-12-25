@@ -46,6 +46,8 @@ public class SignalRService(IHubContext<AppHub> hubContext) : ISignalRService
     // подключившегося ровно в момент рассылки, остаётся строго последовательным.
     private readonly Lock _sync = new();
     private readonly Dictionary<string, ClientQueue> _clients = new();
+    // Подключения окна настроек: только они подписаны на OnTwitchAuthChanged / OnDonationAlertsAuthChanged.
+    private readonly HashSet<string> _settingsSubscribers = [];
 
     private readonly Stopwatch _sinceStart = Stopwatch.StartNew();
     private List<Envelope>? _startupBuffer = [];
@@ -68,12 +70,22 @@ public class SignalRService(IHubContext<AppHub> hubContext) : ISignalRService
         }
     }
 
+    public void RegisterSettingsSubscriber(string connectionId)
+    {
+        lock (_sync)
+        {
+            if (_clients.ContainsKey(connectionId))
+                _settingsSubscribers.Add(connectionId);
+        }
+    }
+
     public void UnregisterConnection(string connectionId)
     {
         ClientQueue? queue;
         lock (_sync)
         {
             _clients.Remove(connectionId, out queue);
+            _settingsSubscribers.Remove(connectionId);
         }
 
         queue?.Complete();
@@ -100,10 +112,28 @@ public class SignalRService(IHubContext<AppHub> hubContext) : ISignalRService
 
     public Task SendYouTubeReconnect() => Broadcast("OnYouTubeReconnect");
 
-    public Task SendTwitchAuthChanged(TwitchAuthStatusData status) => Broadcast("OnTwitchAuthChanged", status);
+    public Task SendTwitchAuthChanged(TwitchAuthStatusData status) =>
+        SendToSettingsSubscribers("OnTwitchAuthChanged", status);
 
     public Task SendDonationAlertsAuthChanged(DonationAlertsAuthStatusData status) =>
-        Broadcast("OnDonationAlertsAuthChanged", status);
+        SendToSettingsSubscribers("OnDonationAlertsAuthChanged", status);
+
+    // Auth-события не нужны окну чата и OBS-оверлею (там нет клиентских обработчиков, из-за чего
+    // SignalR ругался предупреждением) и не должны попадать в стартовый буфер сообщений чата.
+    private Task SendToSettingsSubscribers(string method, params object?[] args)
+    {
+        var envelope = new Envelope(method, args);
+        lock (_sync)
+        {
+            foreach (var connectionId in _settingsSubscribers)
+            {
+                if (_clients.TryGetValue(connectionId, out var queue))
+                    queue.Enqueue(envelope);
+            }
+        }
+
+        return Task.CompletedTask;
+    }
 
     // Кладёт событие в очередь каждого подключения и сразу возвращается — блокировки здесь быть
     // не может по построению.

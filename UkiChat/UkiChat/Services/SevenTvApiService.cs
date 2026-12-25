@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Net;
 using System.Net.Http;
 using System.Text.Json;
 using System.Threading.Tasks;
@@ -16,12 +17,16 @@ public class SevenTvApiService : ISevenTvApiService
     private readonly HttpClient _httpClient;
     private const string BaseUrl = "https://7tv.io/v3/"; // Trailing slash is important!
 
-    public SevenTvApiService()
+    public SevenTvApiService() : this(new DiagnosticHttpHandler("7tv"))
     {
-        _httpClient = new HttpClient(new DiagnosticHttpHandler("7tv"))
+    }
+
+    internal SevenTvApiService(HttpMessageHandler handler)
+    {
+        _httpClient = new HttpClient(handler)
         {
             BaseAddress = new Uri(BaseUrl),
-            Timeout = TimeSpan.FromSeconds(5)
+            Timeout = TimeSpan.FromSeconds(15)
         };
 
         // Добавляем заголовки, похожие на браузерные
@@ -32,66 +37,55 @@ public class SevenTvApiService : ISevenTvApiService
 
     public async Task<List<SevenTvEmote>> GetGlobalEmotesAsync()
     {
-        try
+        using var response = await _httpClient.GetAsync("emote-sets/global");
+        response.EnsureSuccessStatusCode();
+
+        var json = await response.Content.ReadAsStringAsync();
+        using var doc = JsonDocument.Parse(json);
+
+        var emotes = new List<SevenTvEmote>();
+
+        if (doc.RootElement.TryGetProperty("emotes", out var emotesArray))
         {
-            var response = await _httpClient.GetAsync("emote-sets/global");
-            response.EnsureSuccessStatusCode();
-
-            var json = await response.Content.ReadAsStringAsync();
-            var doc = JsonDocument.Parse(json);
-
-            var emotes = new List<SevenTvEmote>();
-
-            if (doc.RootElement.TryGetProperty("emotes", out var emotesArray))
+            foreach (var emoteElement in emotesArray.EnumerateArray())
             {
-                foreach (var emoteElement in emotesArray.EnumerateArray())
-                {
-                    var emote = ParseEmote(emoteElement);
-                    if (emote != null)
-                        emotes.Add(emote);
-                }
+                var emote = ParseEmote(emoteElement);
+                if (emote != null)
+                    emotes.Add(emote);
             }
+        }
 
-            return emotes;
-        }
-        catch (Exception ex)
-        {
-            Console.WriteLine($"Error fetching 7TV global emotes: {ex.Message}");
-            return new List<SevenTvEmote>();
-        }
+        return emotes;
     }
 
     public async Task<List<SevenTvEmote>> GetChannelEmotesAsync(string twitchBroadcasterId)
     {
-        try
-        {
-            var response = await _httpClient.GetAsync($"users/twitch/{twitchBroadcasterId}");
-            response.EnsureSuccessStatusCode();
-
-            var json = await response.Content.ReadAsStringAsync();
-            var doc = JsonDocument.Parse(json);
-
-            var emotes = new List<SevenTvEmote>();
-
-            // 7TV API возвращает emote_set -> emotes
-            if (doc.RootElement.TryGetProperty("emote_set", out var emoteSet) &&
-                emoteSet.TryGetProperty("emotes", out var emotesArray))
-            {
-                foreach (var emoteElement in emotesArray.EnumerateArray())
-                {
-                    var emote = ParseEmote(emoteElement);
-                    if (emote != null)
-                        emotes.Add(emote);
-                }
-            }
-
-            return emotes;
-        }
-        catch (Exception ex)
-        {
-            Console.WriteLine($"Error fetching 7TV channel emotes for {twitchBroadcasterId}: {ex.Message}");
+        using var response = await _httpClient.GetAsync($"users/twitch/{twitchBroadcasterId}");
+        // 404 — канал не использует 7TV, пустой список валиден. Сетевые ошибки/таймауты/5xx
+        // пробрасываем наверх, чтобы вызывающая сторона сохранила кэш из БД.
+        if (response.StatusCode == HttpStatusCode.NotFound)
             return new List<SevenTvEmote>();
+
+        response.EnsureSuccessStatusCode();
+
+        var json = await response.Content.ReadAsStringAsync();
+        using var doc = JsonDocument.Parse(json);
+
+        var emotes = new List<SevenTvEmote>();
+
+        // 7TV API возвращает emote_set -> emotes
+        if (doc.RootElement.TryGetProperty("emote_set", out var emoteSet) &&
+            emoteSet.TryGetProperty("emotes", out var emotesArray))
+        {
+            foreach (var emoteElement in emotesArray.EnumerateArray())
+            {
+                var emote = ParseEmote(emoteElement);
+                if (emote != null)
+                    emotes.Add(emote);
+            }
         }
+
+        return emotes;
     }
 
     private static SevenTvEmote? ParseEmote(JsonElement emoteElement)

@@ -30,7 +30,6 @@ public class MainWindowViewModel : BindableBase
 
     public MainWindowViewModel(IWindowService windowService
         , IDatabaseContext databaseContext
-        , ITwitchViewerCountService twitchViewerCountService
         , IVkVideoLiveViewerCountService vkViewerCountService
         , IYouTubeViewerCountService youTubeViewerCountService
         , IEventAggregator eventAggregator
@@ -86,7 +85,8 @@ public class MainWindowViewModel : BindableBase
             UpdateTotalViewerCountDisplay();
         });
 
-        twitchViewerCountService.Start();
+        // Счётчик зрителей Twitch стартует из AppInitializationService после проверки/обновления
+        // OAuth-токена: иначе первый запрос уходит с протухшим токеном и получает 401.
         vkViewerCountService.Start();
         youTubeViewerCountService.Start();
     }

@@ -92,6 +92,7 @@ public class AppHub : Hub
 
     public Task<TwitchAuthStatusData> GetTwitchAuthStatus()
     {
+        _signalRService.RegisterSettingsSubscriber(Context.ConnectionId);
         return MeasureResult(nameof(GetTwitchAuthStatus),
             () => Task.FromResult(_twitchAuthService.GetStatus()));
     }
@@ -115,6 +116,7 @@ public class AppHub : Hub
 
     public Task<DonationAlertsAuthStatusData> GetDonationAlertsAuthStatus()
     {
+        _signalRService.RegisterSettingsSubscriber(Context.ConnectionId);
         return MeasureResult(nameof(GetDonationAlertsAuthStatus),
             () => Task.FromResult(_donationAlertsService.GetStatus()));
     }

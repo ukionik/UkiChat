@@ -1,6 +1,7 @@
 using System;
 using System.Net;
 using System.Net.Http;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Media;
@@ -28,6 +29,15 @@ namespace UkiChat;
 /// </summary>
 public partial class App
 {
+    /// <summary>Имя системного мьютекса, не дающего запустить второй экземпляр UkiChat.</summary>
+    private const string SingleInstanceMutexName = @"Local\UkiChat_SingleInstance";
+
+    /// <summary>
+    ///     Сколько ждём освобождения мьютекса при быстром перезапуске: предыдущий экземпляр
+    ///     обычно закрывается быстрее секунды.
+    /// </summary>
+    private static readonly TimeSpan SingleInstanceWaitTimeout = TimeSpan.FromSeconds(2);
+
     /// <summary>
     ///     Сколько ждём освобождения порта предыдущим экземпляром приложения.
     ///     Штатно тот уходит меньше чем за секунду, запас — на медленные машины.
@@ -42,6 +52,11 @@ public partial class App
 
     private readonly IWebHost _webHost;
     private IAppInitializationService? _appInitializationService;
+    private Mutex? _singleInstanceMutex;
+    private bool _ownsSingleInstanceMutex;
+    private bool _databaseInitialized;
+    private bool _webHostStarted;
+    private bool _isShuttingDown;
 
     /// <summary>
     ///     Завершается, когда Kestrel занял порт (true) или окончательно не смог (false).
@@ -65,6 +80,52 @@ public partial class App
             _webHost = HttpServerConfiguration.CreateHost();
         }
         StartupDiagnostics.Log("app", "App.ctor: END");
+    }
+
+    protected override void OnStartup(StartupEventArgs e)
+    {
+        if (!TryAcquireSingleInstanceMutex())
+        {
+            StartupDiagnostics.Log("app", "Другой экземпляр UkiChat уже запущен — показываем сообщение и завершаемся");
+            ShowStartupMessageAndShutdown("app.alreadyRunning", "app.alreadyRunningTitle", MessageBoxImage.Information);
+            return;
+        }
+
+        base.OnStartup(e);
+    }
+
+    private bool TryAcquireSingleInstanceMutex()
+    {
+        try
+        {
+            var mutex = new Mutex(initiallyOwned: false, SingleInstanceMutexName);
+            bool acquired;
+            try
+            {
+                acquired = mutex.WaitOne(SingleInstanceWaitTimeout, exitContext: false);
+            }
+            catch (AbandonedMutexException)
+            {
+                // Предыдущий процесс завершился аварийно, не отпустив мьютекс — владение перешло к нам.
+                acquired = true;
+            }
+
+            if (!acquired)
+            {
+                mutex.Dispose();
+                return false;
+            }
+
+            _singleInstanceMutex = mutex;
+            _ownsSingleInstanceMutex = true;
+            return true;
+        }
+        catch (Exception ex)
+        {
+            // Ошибка создания мьютекса не должна блокировать запуск приложения.
+            StartupDiagnostics.LogError("app", "Не удалось проверить single-instance Mutex", ex);
+            return true;
+        }
     }
 
     protected override async void OnInitialized()
@@ -135,6 +196,7 @@ public partial class App
                 await _webHost.StartAsync();
             }
 
+            _webHostStarted = true;
             _serverReady.TrySetResult(true);
             return true;
         }
@@ -159,22 +221,30 @@ public partial class App
     }
 
     /// <summary>
-    ///     Без бэкенда приложение бесполезно: показываем причину и закрываемся, а не оставляем
-    ///     пустое окно, из которого непонятно, что произошло.
+    ///     Без бэкенда или при повторном запуске продолжать нельзя: показываем причину и
+    ///     закрываемся, а не оставляем пустое окно или невидимый фоновый процесс.
     /// </summary>
-    private void ShowStartupErrorAndShutdown(string messageKey)
+    private void ShowStartupErrorAndShutdown(string messageKey) =>
+        ShowStartupMessageAndShutdown(messageKey, "app.startupErrorTitle", MessageBoxImage.Error);
+
+    private void ShowStartupMessageAndShutdown(string messageKey, string titleKey, MessageBoxImage icon)
     {
+        if (_isShuttingDown)
+            return;
+        _isShuttingDown = true;
+
         try
         {
-            var localizationService = Container.Resolve<ILocalizationService>();
-            // Сюда попадаем раньше AppInitializationService, который обычно грузит строки.
+            // Контейнер может быть ещё не собран (проверка single-instance в OnStartup или падение
+            // в RegisterTypes), поэтому читаем строки напрямую без DI.
+            var localizationService = new LocalizationService();
             localizationService.SetCulture("ru");
 
             MessageBox.Show(
                 localizationService.GetString(messageKey),
-                localizationService.GetString("app.startupErrorTitle"),
+                localizationService.GetString(titleKey),
                 MessageBoxButton.OK,
-                MessageBoxImage.Error);
+                icon);
         }
         catch (Exception ex)
         {
@@ -222,6 +292,7 @@ public partial class App
                 container.RegisterInstance(hubContext);
 
                 _appInitializationService = container.Resolve<IAppInitializationService>();
+                _databaseInitialized = true;
             }
             StartupDiagnostics.Log("app", "RegisterTypes: END");
         }
@@ -260,6 +331,7 @@ public partial class App
 
         StopWebHost();
         CloseDatabase();
+        ReleaseSingleInstanceMutex();
 
         base.OnExit(e);
         StartupDiagnostics.Log("app", "OnExit: END");
@@ -272,14 +344,39 @@ public partial class App
         Environment.Exit(e.ApplicationExitCode);
     }
 
+    private void ReleaseSingleInstanceMutex()
+    {
+        if (_singleInstanceMutex == null)
+            return;
+
+        try
+        {
+            if (_ownsSingleInstanceMutex)
+                _singleInstanceMutex.ReleaseMutex();
+        }
+        catch (Exception ex)
+        {
+            StartupDiagnostics.LogError("app", "OnExit: освобождение single-instance Mutex не удалось", ex);
+        }
+        finally
+        {
+            _singleInstanceMutex.Dispose();
+            _singleInstanceMutex = null;
+            _ownsSingleInstanceMutex = false;
+        }
+    }
+
     private void StopWebHost()
     {
         try
         {
-            // Task.Run, чтобы остановка не зависела от диспетчера UI, который уже завершается.
-            if (!Task.Run(() => _webHost.StopAsync()).Wait(WebHostStopTimeout))
-                StartupDiagnostics.Log("app",
-                    $"OnExit: Kestrel не остановился за {WebHostStopTimeout.TotalSeconds:F0} с");
+            if (_webHostStarted)
+            {
+                // Task.Run, чтобы остановка не зависела от диспетчера UI, который уже завершается.
+                if (!Task.Run(() => _webHost.StopAsync()).Wait(WebHostStopTimeout))
+                    StartupDiagnostics.Log("app",
+                        $"OnExit: Kestrel не остановился за {WebHostStopTimeout.TotalSeconds:F0} с");
+            }
 
             _webHost.Dispose();
         }
@@ -291,10 +388,16 @@ public partial class App
 
     private void CloseDatabase()
     {
+        // Если БД так и не открылась (например, повторный запуск или падение в RegisterTypes),
+        // резолвить IDatabaseContext в DryIoc нельзя — он зависнет до WaitForScopedServiceIsCreatedTimeoutExpired.
+        if (!_databaseInitialized)
+            return;
+
         try
         {
             // LiteDB на Dispose сливает -log в основной файл; без этого он растёт от запуска к запуску.
             (Container.Resolve<IDatabaseContext>() as IDisposable)?.Dispose();
+            _databaseInitialized = false;
         }
         catch (Exception ex)
         {
@@ -319,8 +422,12 @@ public partial class App
         DispatcherUnhandledException += (_, args) =>
         {
             StartupDiagnostics.LogError("unhandled", "Dispatcher.UnhandledException", args.Exception);
-            // Не падаем — пытаемся продолжить, чтобы у пользователя был шанс собрать логи
             args.Handled = true;
+
+            // Если упали ещё до показа главного окна (RegisterTypes / CreateShell), оставлять
+            // процесс без окна нельзя — иначе он зависнет в памяти фоном до выключения ПК.
+            if (MainWindow is not { IsLoaded: true })
+                ShowStartupErrorAndShutdown("app.startupFailed");
         };
     }
 }

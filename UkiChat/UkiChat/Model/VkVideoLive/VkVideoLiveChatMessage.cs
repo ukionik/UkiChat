@@ -46,8 +46,10 @@ public record VkVideoLiveChatMessageData
     [JsonPropertyName("isPrivate")]
     public bool IsPrivate { get; init; }
 
+    // VK присылает null для обычных сообщений и число (id треда) для ответов (reply);
+    // JsonElement? безопасно принимает число, строку и null.
     [JsonPropertyName("threadId")]
-    public string? ThreadId { get; init; }
+    public JsonElement? ThreadId { get; init; }
 
     [JsonPropertyName("parent")]
     public VkVideoLiveChatParentMessage? Parent { get; init; }

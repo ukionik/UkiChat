@@ -378,7 +378,7 @@ public class TwitchChatService : ITwitchChatService
             if (probeSentAt == DateTime.MinValue)
             {
                 probeSentAt = DateTime.UtcNow;
-                _logger.LogWarning("Сторож: от Twitch нет данных {Seconds:F0}с — отправляем PING", silence.TotalSeconds);
+                _logger.LogDebug("Сторож: от Twitch нет данных {Seconds:F0}с — отправляем PING", silence.TotalSeconds);
                 try
                 {
                     await client.SendRawAsync("PING :tmi.twitch.tv");
@@ -445,7 +445,11 @@ public class TwitchChatService : ITwitchChatService
                 try
                 {
                     _logger.LogInformation("Реконнект: пересоздаём TwitchClient и переподключаемся к {Channel}", channel);
-                    await RebuildClientAndConnectAsync(channel);
+                    if (!await RebuildClientAndConnectAsync(channel))
+                    {
+                        _logger.LogWarning("Реконнект к {Channel} не удался: не удалось установить соединение", channel);
+                        continue;
+                    }
                     // Соединение поднято, но авторизацию Twitch проверяет уже после: если логин
                     // отвергнут, придёт OnIncorrectLogin и следом разрыв, который заведёт цикл
                     // заново — с обновлением токена и следующей, более длинной паузой.
@@ -529,7 +533,7 @@ public class TwitchChatService : ITwitchChatService
             string.Format(_localizationService.GetString("twitch.disconnectedFromChannel"), _channelName));
     }
 
-    private async Task RebuildClientAndConnectAsync(string channel)
+    private async Task<bool> RebuildClientAndConnectAsync(string channel)
     {
         var old = _twitchClient;
         // Новый клиент получает новое поколение — обработчики старого сразу становятся неактуальными.
@@ -545,8 +549,14 @@ public class TwitchChatService : ITwitchChatService
         });
 
         fresh.Initialize(new ConnectionCredentials(_chatUsername, _chatAccessToken));
-        await fresh.ConnectAsync();
+        // При отсутствии сети TwitchLib возвращает false, не бросая исключения — проверяем
+        // результат до JoinChannelAsync, чтобы не ловить лишний ClientNotConnectedException.
+        var connected = await fresh.ConnectAsync();
+        if (!connected || !fresh.IsConnected)
+            return false;
+
         await fresh.JoinChannelAsync(channel, true);
+        return true;
     }
 
     // Человекочитаемая метка уровня подписки для текста события.
@@ -639,7 +649,14 @@ public class TwitchChatService : ITwitchChatService
                 _twitchClient.Initialize(credentials);
                 using (StartupDiagnostics.Measure("twitch-chat", "  TwitchClient.ConnectAsync (WebSocket)"))
                 {
-                    await _twitchClient.ConnectAsync();
+                    var connected = await _twitchClient.ConnectAsync();
+                    if (!connected || !_twitchClient.IsConnected)
+                    {
+                        _logger.LogWarning("Не удалось подключиться к Twitch IRC (канал {Channel}) — запускаем реконнект",
+                            connectionParams.NewChannel);
+                        TriggerReconnect(_clientGeneration);
+                        return;
+                    }
                 }
             }
 
@@ -728,7 +745,11 @@ public class TwitchChatService : ITwitchChatService
         _logger.LogInformation("ReapplyCredentialsAsync: переподключаем чат под {Login}", username);
         try
         {
-            await RebuildClientAndConnectAsync(_channelName);
+            if (!await RebuildClientAndConnectAsync(_channelName))
+            {
+                _logger.LogWarning("ReapplyCredentialsAsync: не удалось подключиться к Twitch IRC, уходим в цикл реконнекта");
+                TriggerReconnect(_clientGeneration);
+            }
         }
         catch (Exception ex)
         {
@@ -785,11 +806,11 @@ public class TwitchChatService : ITwitchChatService
             await Task.WhenAll(
                 LoadSevenTvGlobalEmotesAsync(),
                 LoadFfzGlobalEmotesAsync(),
-                LoadBttvGlobalEmotesAsync()).WaitAsync(TimeSpan.FromSeconds(5));
+                LoadBttvGlobalEmotesAsync()).WaitAsync(TimeSpan.FromSeconds(15));
         }
         catch (TimeoutException)
         {
-            _logger.LogWarning("Загрузка глобальных эмотов 7TV/FFZ/BTTV прервана по таймауту (5с)");
+            _logger.LogWarning("Загрузка глобальных эмотов 7TV/FFZ/BTTV прервана по таймауту (15с)");
         }
     }
 
@@ -811,11 +832,11 @@ public class TwitchChatService : ITwitchChatService
             await Task.WhenAll(
                 LoadSevenTvChannelEmotesAsync(twitchSettings),
                 LoadFfzChannelEmotesAsync(twitchSettings),
-                LoadBttvChannelEmotesAsync(twitchSettings)).WaitAsync(TimeSpan.FromSeconds(5));
+                LoadBttvChannelEmotesAsync(twitchSettings)).WaitAsync(TimeSpan.FromSeconds(15));
         }
         catch (TimeoutException)
         {
-            _logger.LogWarning("Загрузка эмотов канала 7TV/FFZ/BTTV прервана по таймауту (5с)");
+            _logger.LogWarning("Загрузка эмотов канала 7TV/FFZ/BTTV прервана по таймауту (15с)");
         }
 
         await LoadCustomRewardsAsync(twitchSettings);

@@ -33,6 +33,12 @@ public interface ITwitchApiService
     Task<DateTime?> GetStreamStartedAtAsync(string channel);
 
     /// <summary>
+    /// Возвращает число зрителей и время начала трансляции (UTC) одним запросом Helix,
+    /// или (null, null), если канал оффлайн.
+    /// </summary>
+    Task<(int? ViewerCount, DateTime? StartedAt)> GetStreamInfoAsync(string channel);
+
+    /// <summary>
     /// Возвращает словарь rewardId → награда (название + стоимость) для всех ВКЛЮЧЁННЫХ наград канала.
     /// Требует токен с scope channel:read:redemptions.
     /// </summary>

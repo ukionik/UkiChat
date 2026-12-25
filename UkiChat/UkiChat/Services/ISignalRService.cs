@@ -9,6 +9,9 @@ public interface ISignalRService
     /// <summary>Заводит очередь отправки для подключившегося клиента (вызывается из AppHub).</summary>
     void RegisterConnection(string connectionId);
 
+    /// <summary>Помечает подключение как окно настроек, чтобы отправлять ему auth-события.</summary>
+    void RegisterSettingsSubscriber(string connectionId);
+
     /// <summary>Закрывает очередь отключившегося клиента (вызывается из AppHub).</summary>
     void UnregisterConnection(string connectionId);
 

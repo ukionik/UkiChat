@@ -91,6 +91,20 @@ public class TwitchApiService : ITwitchApiService
         });
     }
 
+    public Task<(int? ViewerCount, DateTime? StartedAt)> GetStreamInfoAsync(string channel)
+    {
+        return MeasureAsync($"GetStreamInfoAsync({channel})", async () =>
+        {
+            EnsureInitialized();
+            var response = await _api!.Helix.Streams.GetStreamsAsync(userLogins: [channel]);
+            if (response.Streams.Length == 0)
+                return ((int?)null, (DateTime?)null);
+
+            var stream = response.Streams[0];
+            return ((int?)stream.ViewerCount, (DateTime?)stream.StartedAt);
+        });
+    }
+
     public Task<Dictionary<string, TwitchChannelPointReward>> GetCustomRewardsAsync(string broadcasterId, string broadcasterAccessToken)
     {
         return MeasureAsync($"GetCustomRewardsAsync({broadcasterId})", async () =>
